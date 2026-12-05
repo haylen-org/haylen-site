@@ -2,7 +2,7 @@
   <a href="https://haylenengine.com/"><img width="100" src="src/public/favicon.svg" alt="Haylen"></a>
 </p>
 
-<h1 align="center">🌐 Haylen Website</h1>
+<h1 align="center">Haylen Website</h1>
 
 <p align="center">Explore Haylen and try its games and apps in your browser.</p>
 
