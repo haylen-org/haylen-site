@@ -1,0 +1,15 @@
+name: Ubuntu Mirrors
+description: Use the Azure and main Ubuntu archives on runners with a regional mirror list.
+
+runs:
+  using: composite
+  steps:
+    - name: Configure
+      shell: bash
+      run: |
+        if [ -f /etc/apt/apt-mirrors.txt ]; then
+          printf '%s\tpriority:%s\n' \
+            'http://azure.archive.ubuntu.com/ubuntu/' 1 \
+            'http://archive.ubuntu.com/ubuntu/' 2 |
+            sudo tee /etc/apt/apt-mirrors.txt
+        fi

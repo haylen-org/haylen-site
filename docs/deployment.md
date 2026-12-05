@@ -99,6 +99,8 @@ Configure these values in the website's GitHub repository:
 
 Push to `main` or run **Publish** manually. Pull requests run the page-opening smoke checks without production uploads. Production validates configuration, checks out Haylen `main`, compiles every sample, stages the editable player, validates the complete static output and uploads **all of `dist/` once**. It does not run games or native browser tests. Publication requires `CLOUDFLARE_PAGES_PROJECT`; missing credentials, a failed build, missing artifacts or exceeded hosting limits stop the upload.
 
+The workflow keeps **Verify** and **Deploy** in one file. The actions under `.github/actions/` prepare Node and npm, configure Ubuntu mirrors, and install the Haylen toolchain.
+
 The manifest records the checked-out engine commit in CI. `main` intentionally tracks the latest engine; upstream API changes can require maintenance. Compilation and static validation do not prove native startup or gameplay. Screenshots from the basic website/editor checks are retained as workflow artifacts.
 
 The `/web-demos/*` headers retain cross-origin isolation for native sample pages. The current single-thread Haylen web player does not require SharedArrayBuffer or isolation. All native resources are served from the same static origin. Browser capabilities and hardware still govern WebGPU, WebGL2 and audio availability.
@@ -106,6 +108,8 @@ The `/web-demos/*` headers retain cross-origin isolation for native sample pages
 ## Local browser playground
 
 `/playground/` contains the editor. Its Lua/JSON syntax highlighting, project tree, file/folder operations, drag-and-drop imports, image previews, ZIP imports/exports and IndexedDB saves run locally. Play/Pause/Stop, hot reload and diagnostics talk to the actual editable Haylen player in a disposable iframe. The IDE has generic panels and never supplies game controls. Keyboard, pointer and touch input are implemented by the imported project. The activity rail toggles explorer, code, preview and console, while closing an editor tab preserves its file. Project ZIP import replaces the complete workspace after confirmation.
+
+The Import menu opens a project ZIP from a local file, a URL or a QR code scanned with the device camera. The scanner runs in the browser and accepts direct HTTP or HTTPS ZIP URLs and `haylen-runner://open?url=…` links. The editor shows the scanned address before downloading and asks before replacing the workspace. The camera requires browser permission and a secure context. A server on another origin must allow the Playground origin through CORS, and the browser applies its mixed-content rules to HTTP links. The website uses no camera or download service.
 
 After installing the web SDK upstream (`haylen sdk build --target web`, which `demos:build` also runs), run `npm run playground:runtime -- --engine-dir ../haylen`. The command stages the three page-mode scripts and gzip module under ignored `.cache/web-player/`. It validates the full decoded WASM and version 2 of the editor contract, and records the decoded digest, Git revision and SDK source revision. It does not rebuild or patch the engine. The site builder injects this player into `dist/playground/runtime/`. Production sets `HAYLEN_REQUIRE_PLAYGROUND_RUNTIME=1` and fails when it is missing or invalid; a website-only build retains editing/export with Play disabled.
 
@@ -119,7 +123,9 @@ Run `npm run test:browser` for simple page-opening smoke checks. These do not ex
 
 ## Playground examples
 
-The Examples menu loads complete editable projects from `src/data/playground-examples.json`. Photo Social is the default for new workspaces; existing saved projects are restored unchanged. Action Game remains available as a separate game example. All examples use version `1.0.0`. Switching projects confirms replacement and preserves a chance to export the current files first. All example files are included in the offline cache.
+The Examples menu loads complete editable projects from `src/data/playground-examples.json`. Photo Social is the default for new workspaces; existing saved projects are restored unchanged. Action Game remains available as a separate game example. All examples use version `1.0.0`. Switching projects confirms replacement and preserves a chance to export the current files first. Example source files and QR images are included in the offline cache.
+
+Each example has a **QR code** button. Open **Scan a QR code** in Haylen Runner and scan the dialog to open the example on your device. The code encodes the canonical HTTPS address of the project ZIP. The build writes each ZIP under `/examples/` from the same source files used by the editor. **Download ZIP** in the dialog downloads the same project.
 
 Help shows the build date and time in the browser's local time; its tooltip contains the exact UTC timestamp. Build details have no permanent bar in the editor. Online reloads revalidate IDE files with the server. Without a connection, the service worker falls back to a complete cached build. When a new offline build is ready, Update playground in Help saves the workspace, activates that build and reloads the page. It does not replace saved project files. The Auto update checkbox controls hot reload of the running project. Load an example again through Examples to receive its latest source. Browsers using the earlier cache-first worker may need to close all playground tabs once to activate this update.
 

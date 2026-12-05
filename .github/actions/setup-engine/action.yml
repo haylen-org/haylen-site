@@ -1,0 +1,50 @@
+name: Setup Engine
+description: Check out Haylen and prepare the toolchain for the web and desktop SDKs.
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout Haylen
+      uses: actions/checkout@v4
+      with:
+        repository: haylen-org/haylen
+        ref: main
+        path: haylen-engine
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.15'
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@v10.3.3
+
+    - name: Ubuntu Mirrors
+      uses: ./.github/actions/ubuntu-mirrors
+
+    - name: Install Toolchain
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          clang lld llvm libclang-rt-dev ninja-build \
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+          libgl1-mesa-dev libegl-dev libwayland-dev libxkbcommon-dev libdecor-0-dev \
+          libdbus-1-dev libibus-1.0-dev libudev-dev
+
+    - name: Cache Tools
+      uses: actions/cache@v4
+      with:
+        path: |
+          haylen-engine/.tools
+          haylen-engine/.cache/cpm
+        key: >-
+          haylen-tools-${{ runner.os }}-${{
+            hashFiles(
+              'haylen-engine/uv.lock',
+              'haylen-engine/tools/haylen/toolchains/emscripten.py',
+              'haylen-engine/engine/cmake/haylen-dependencies.cmake',
+              'haylen-engine/engine/cmake/patches/**',
+              'haylen-engine/engine/cmake/haylen-shader-compiler.json'
+            )
+          }}

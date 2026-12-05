@@ -247,7 +247,40 @@
   </p>
   <p id="example-status" role="status"></p>
   <div id="example-list" class="pg-example-list"></div>
-  <div class="pg-dialog-actions"><button class="pg-button" id="close-examples" autofocus>Cancel</button></div>
+  <form method="dialog" class="pg-dialog-actions">
+    <button class="pg-button" autofocus>Cancel</button>
+  </form>
+</dialog>
+<template id="example-card">
+  <article class="pg-example">
+    <img alt="" width="420" height="210" />
+    <div class="pg-example-details">
+      <span class="pg-example-category"></span>
+      <h3 class="pg-example-name"></h3>
+      <p class="pg-example-description"></p>
+    </div>
+    <div class="pg-example-actions">
+      <button type="button" class="pg-button pg-play pg-example-load">Load example</button>
+      <button type="button" class="pg-button pg-example-code" aria-haspopup="dialog">
+        {{ICON_QR_CODE}}QR code
+      </button>
+    </div>
+  </article>
+</template>
+<dialog
+  class="pg-dialog pg-example-qr"
+  id="example-qr-dialog"
+  aria-labelledby="example-qr-title"
+  aria-describedby="example-qr-description"
+>
+  <h2 id="example-qr-title"></h2>
+  <p id="example-qr-description">Open Haylen Runner and choose Scan a QR code.</p>
+  <img id="example-qr-image" width="240" height="240" alt="" hidden />
+  <p id="example-qr-status" role="status"></p>
+  <form method="dialog" class="pg-dialog-actions">
+    <a class="pg-button" id="example-qr-download" download>{{ICON_DOWNLOAD}}Download ZIP</a>
+    <button class="pg-button pg-play" autofocus>Done</button>
+  </form>
 </dialog>
 <dialog class="pg-dialog pg-help" id="help-dialog" aria-labelledby="help-title">
   <p class="pg-kicker">HAYLEN PLAYGROUND</p>
@@ -273,8 +306,9 @@
       files.
     </li>
     <li>
-      <strong>Add or replace files.</strong> Drop files into the file list or use Import. A Haylen project ZIP
-      replaces all current files after you confirm.
+      <strong>Add or replace files.</strong> Drop files into the file list or use Import. Open a Haylen
+      project ZIP from your device, a URL or a QR code. The playground asks before replacing your current
+      files.
     </li>
     <li>
       <strong>Keep a copy.</strong> Your edits save in this browser. Export ZIP downloads a backup. Clearing
@@ -295,18 +329,70 @@
   </div>
   <button class="pg-button pg-play" id="close-help">Back to editor</button>
 </dialog>
-<dialog class="pg-dialog" id="import-dialog" aria-labelledby="import-title">
-  <h2 id="import-title">Add files or open a project</h2>
-  <p>
-    Files and folders go into the folder you selected. A project ZIP replaces all current files after you
-    confirm. Use Export ZIP first if you want to keep a copy.
-  </p>
+<dialog
+  class="pg-dialog"
+  id="import-dialog"
+  aria-labelledby="import-title"
+  aria-describedby="import-description"
+>
+  <h2 id="import-title">Import into Playground</h2>
+  <p id="import-description">Add assets to your workspace or open a Haylen project ZIP.</p>
   <div class="pg-import-options">
-    <button class="pg-button" id="choose-files">{{ICON_FILE}}Files or project ZIP</button
-    ><button class="pg-button" id="choose-folder">{{ICON_FOLDER}}Folder</button>
+    <button class="pg-import-option" id="choose-files">
+      {{ICON_FILE}}<span><strong>Files or ZIP</strong><small>Choose from your device</small></span>
+    </button>
+    <button class="pg-import-option" id="choose-folder">
+      {{ICON_FOLDER}}<span><strong>Folder</strong><small>Add a folder of files</small></span>
+    </button>
+    <button class="pg-import-option" id="choose-url" aria-haspopup="dialog">
+      {{ICON_LINK}}<span><strong>From URL</strong><small>Paste a project ZIP link</small></span>
+    </button>
+    <button class="pg-import-option" id="choose-camera" aria-haspopup="dialog">
+      {{ICON_QR_CODE}}<span><strong>Scan QR code</strong><small>Use your device camera</small></span>
+    </button>
   </div>
-  <p class="pg-import-limits">Up to 1,000 files and folders · 16 MB per file · 64 MB per project</p>
-  <button class="pg-button" id="close-import" autofocus>Cancel</button>
+  <div class="pg-dialog-actions"><button class="pg-button" id="close-import" autofocus>Cancel</button></div>
+</dialog>
+<dialog
+  class="pg-dialog pg-project-link"
+  id="project-link-dialog"
+  aria-labelledby="project-link-title"
+  aria-describedby="project-link-description"
+>
+  <form novalidate>
+    <h2 id="project-link-title"></h2>
+    <p id="project-link-description"></p>
+    <div id="project-link-fields">
+      <label for="project-link-url">Project ZIP URL</label>
+      <input
+        id="project-link-url"
+        type="text"
+        inputmode="url"
+        placeholder="https://example.com/project.zip"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        aria-describedby="project-link-error"
+      />
+      <progress max="1" aria-label="Download progress" hidden></progress>
+      <p id="project-link-status" role="status"></p>
+    </div>
+    <div id="project-link-camera" hidden>
+      <div class="pg-camera-frame">
+        <video muted playsinline aria-label="Camera preview"></video>
+        <div class="pg-camera-guide" aria-hidden="true"></div>
+        <div class="pg-camera-placeholder" aria-hidden="true">{{ICON_CAMERA}}</div>
+      </div>
+      <p class="pg-camera-status" role="status"></p>
+    </div>
+    <p id="project-link-error" role="alert"></p>
+    <div class="pg-dialog-actions">
+      <button type="button" class="pg-button" id="project-link-cancel">Cancel</button>
+      <button type="button" class="pg-button" id="project-link-toggle">Scan instead</button>
+      <button type="button" class="pg-button pg-play" id="project-link-retry" hidden>Scan again</button>
+      <button type="submit" class="pg-button pg-play">Continue</button>
+    </div>
+  </form>
 </dialog>
 <template id="file-icon">{{ICON_FILE}}</template><template id="folder-icon">{{ICON_FOLDER}}</template
 ><template id="chevron-icon">{{ICON_CHEVRON}}</template>

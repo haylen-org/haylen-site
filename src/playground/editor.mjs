@@ -16,6 +16,8 @@ import { WorkspaceLayout } from './workspace-layout.mjs';
 import { Notifications } from './notifications.mjs';
 import { SearchPanel } from './search-panel.mjs';
 import { ExampleProjects } from './examples.mjs';
+import { ExamplePicker } from './example-picker.mjs';
+import { ProjectLinkDialog } from './project-link-dialog.mjs';
 import { PreviewViewport } from './preview-viewport.mjs';
 import { OfflineCache } from './offline-cache.mjs';
 import './editor.css';
@@ -25,7 +27,6 @@ const runtimeAvailable = $('.playground').dataset.runtime === 'available';
 const notices = new Notifications();
 const examples = new ExampleProjects();
 new PreviewViewport();
-let exampleRequest = 0;
 const status = (text) => notices.show(text);
 let project = new Project();
 let active = '';
@@ -799,7 +800,6 @@ function replaceProject(next, path = 'source/main.lua') {
   remember();
 }
 async function chooseExample(example) {
-  $('#examples-dialog').close();
   if (
     !(await ask(
       `Load ${example.name}?`,
@@ -822,47 +822,10 @@ async function chooseExample(example) {
   }
 }
 
-$('#reset-button').addEventListener('click', async () => {
-  if (busy) return;
-  const request = ++exampleRequest;
-  const dialog = $('#examples-dialog');
-  const list = $('#example-list');
-  list.replaceChildren();
-  $('#example-status').textContent = 'Loading examples…';
-  dialog.showModal();
-  try {
-    const catalog = await examples.catalog();
-    if (!dialog.open || request !== exampleRequest) return;
-    for (const example of catalog.projects) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'pg-example';
-      button.setAttribute('aria-label', `Load ${example.name}`);
-      const image = document.createElement('img');
-      image.src = `./${example.directory}/${example.preview}`;
-      image.alt = '';
-      image.width = 420;
-      image.height = 210;
-      button.append(image);
-      for (const [className, value] of [
-        ['pg-example-category', example.category],
-        ['pg-example-name', example.name],
-        ['pg-example-description', example.description],
-      ]) {
-        const text = document.createElement('span');
-        text.className = className;
-        text.textContent = value;
-        button.append(text);
-      }
-      button.addEventListener('click', () => chooseExample(example));
-      list.append(button);
-    }
-    $('#example-status').textContent = '';
-  } catch (error) {
-    $('#example-status').textContent = error.message;
-  }
+const examplePicker = new ExamplePicker(examples, chooseExample);
+$('#reset-button').addEventListener('click', () => {
+  if (!busy) examplePicker.open();
 });
-$('#close-examples').addEventListener('click', () => $('#examples-dialog').close());
 $('#export-button').addEventListener('click', async () => {
   if (busy) return;
   setBusy(true);
@@ -900,6 +863,35 @@ $('#choose-folder').addEventListener('click', () => {
   $('#folder-import').click();
 });
 
+async function openZipProject(next) {
+  const confirmed = await ask(
+    'Open this project?',
+    'This ZIP will replace the current project. Export a backup first if you want to keep your work.',
+    null,
+    'Open project',
+  );
+  if (!confirmed) return;
+
+  replaceProject(next);
+  await saveNow();
+  log('Project opened.', 'success');
+}
+
+const projectLink = new ProjectLinkDialog(async (next) => {
+  $('#import-dialog').close();
+  setBusy(true);
+  try {
+    await openZipProject(next);
+  } catch (error) {
+    status(error.message);
+    log(error.message, 'error');
+  } finally {
+    setBusy(false);
+  }
+});
+$('#choose-url').addEventListener('click', () => projectLink.open(false));
+$('#choose-camera').addEventListener('click', () => projectLink.open(true));
+
 async function importFiles(items) {
   if (busy || !items.length) return;
   setBusy(true);
@@ -908,17 +900,7 @@ async function importFiles(items) {
       if (items[0].file.size > limits.bytes)
         throw new Error('This ZIP is too large. Choose one smaller than 64 MB.');
       const next = await unpack(new Uint8Array(await items[0].file.arrayBuffer()));
-      if (
-        await ask(
-          'Open this project?',
-          'This ZIP will replace the current project. Export a backup first if you want to keep your work.',
-          null,
-          'Open project',
-        )
-      ) {
-        replaceProject(next);
-        log('Project opened.', 'success');
-      }
+      await openZipProject(next);
     } else {
       const base = selectedFolder();
       let total = 0;

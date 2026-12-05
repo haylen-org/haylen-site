@@ -204,7 +204,7 @@ async function main() {
   );
   await writeFile(path.join(dist, 'sitemap.xml'), sitemap(site, pages));
   const manifest = await publishDemos(samples);
-  const playgroundAvailable = await buildPlayground(root, dist);
+  const playgroundAvailable = await buildPlayground(root, dist, site.url);
   const published = Object.keys(manifest.samples).length;
   const categories = ['all', ...new Set(samples.map((sample) => sample.category.toLowerCase()))];
   const categoryNames = {
