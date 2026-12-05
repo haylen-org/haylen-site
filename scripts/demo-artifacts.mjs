@@ -1,9 +1,44 @@
-import { open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 export const samplePathPattern = /^(?:(?:apps|games|stress|cpp)\/[a-z0-9-]+|tests)$/;
 export const maxAssetBytes = 25 * 1024 * 1024;
+export const wasmFile = 'haylen.wasm';
+export const compressedWasmFile = wasmFile + '.gz';
+const compress = promisify(gzip);
+const decompress = promisify(gunzip);
+
+export async function readWasm(file) {
+  const stored = await readFile(file);
+  const bytes = file.endsWith('.wasm.gz') ? await decompress(stored) : stored;
+  if (!WebAssembly.validate(bytes)) throw new Error(`Invalid WebAssembly module: ${file}`);
+  return bytes;
+}
+
+export async function writeCompressedWasm(source, destination) {
+  const bytes = await compress(await readWasm(source));
+  if (bytes.length > maxAssetBytes)
+    throw new Error(`Compressed WebAssembly module exceeds the Pages 25 MiB limit: ${destination}`);
+  await writeFile(destination, bytes);
+  return bytes.length;
+}
+
+export async function compressDemo(directory) {
+  const filename = path.join(directory, 'config.json');
+  const config = JSON.parse(await readFile(filename, 'utf8'));
+  if (config.wasmEncoding !== 'identity' || !Number.isInteger(config.sizes?.[wasmFile]))
+    throw new Error(`The web demo loader does not declare an uncompressed runtime: ${filename}`);
+  const original = path.join(directory, wasmFile);
+  const size = await writeCompressedWasm(original, path.join(directory, compressedWasmFile));
+  delete config.sizes[wasmFile];
+  config.sizes[compressedWasmFile] = size;
+  config.wasmEncoding = 'gzip';
+  await writeFile(filename, JSON.stringify(config, null, 2) + '\n');
+  await unlink(original);
+}
 
 export async function* filesUnder(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -22,15 +57,9 @@ export async function verifyDemo(directory) {
   for await (const file of filesUnder(directory)) {
     const { size } = await stat(file);
     if (size > maxAssetBytes) throw new Error(`Cloudflare Pages 25 MiB asset limit exceeded: ${file}`);
-    if (!file.endsWith('.wasm')) continue;
-    const handle = await open(file, 'r');
-    try {
-      const bytes = await handle.readFile();
-      if (!WebAssembly.validate(bytes)) throw new Error(`Invalid WebAssembly module: ${file}`);
-      modules++;
-    } finally {
-      await handle.close();
-    }
+    if (!file.endsWith('.wasm') && !file.endsWith('.wasm.gz')) continue;
+    await readWasm(file);
+    modules++;
   }
   if (!modules) throw new Error(`No WebAssembly module in ${directory}`);
 }

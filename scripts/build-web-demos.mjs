@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'n
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { samplePathPattern, verifyDemo } from './demo-artifacts.mjs';
+import { compressDemo, samplePathPattern, verifyDemo } from './demo-artifacts.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -217,10 +217,11 @@ async function main() {
       throw new Error(`Haylen reported no site folder for ${sample.path}`);
     if (built.verification?.passed !== true)
       throw new Error(`Haylen did not verify the web build of ${sample.path}`);
-    await verifyDemo(source);
     const destination = path.join(staging, sample.path);
     await mkdir(path.dirname(destination), { recursive: true });
     await cp(source, destination, { recursive: true, force: false, errorOnExist: true });
+    await compressDemo(destination);
+    await verifyDemo(destination);
     manifest.samples[sample.path] = { available: true, name: sample.name };
     console.log(`Verified ${sample.path}/index.html and WebAssembly assets`);
   }

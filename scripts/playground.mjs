@@ -14,11 +14,9 @@ export async function buildPlayground(root, dist) {
       'Production requires the editable Haylen playground player. Run npm run playground:runtime.',
     );
   if (available) {
-    await verifyPlayer(source);
+    const wasm = await verifyPlayer(source);
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
-    const digest = createHash('sha256')
-      .update(await readFile(path.join(source, 'haylen.wasm')))
-      .digest('hex');
+    const digest = createHash('sha256').update(wasm).digest('hex');
     if (
       manifest.schemaVersion !== 1 ||
       manifest.sha256 !== digest ||

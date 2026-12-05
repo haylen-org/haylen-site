@@ -4,26 +4,28 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { maxAssetBytes } from './demo-artifacts.mjs';
+import {
+  compressedWasmFile,
+  maxAssetBytes,
+  readWasm,
+  wasmFile,
+  writeCompressedWasm,
+} from './demo-artifacts.mjs';
 
 // The page mode of the player: `haylen.js` holds both the engine and the page side of
 // the runtime, so the worker files of the Worker mode are not part of the playground.
-export const runtimeNames = [
-  'haylen.js',
-  'haylen.wasm',
-  'haylen-audio-worklet.js',
-  'haylen-content-store.js',
-];
+const runtimeScripts = ['haylen.js', 'haylen-audio-worklet.js', 'haylen-content-store.js'];
+export const runtimeNames = [...runtimeScripts, compressedWasmFile];
 
-// Version 1 of the editor contract, its requests that the playground sends and the page
+// Version 2 of the editor contract, its requests that the playground sends and the page
 // fields it sets. The patterns hold for the minified Release runtime too.
 const editorContract = [
-  /\bprotocol\s*:\s*1\b/,
-  /\bhello\s*:/,
-  /\bedit\s*:\s*\(/,
-  /\bapplyChanges\s*:/,
-  /\bpause\s*:/,
-  /\bresume\s*:/,
+  /\bkProtocol\s*=\s*2\b/,
+  /\bhello\s*\(/,
+  /\bedit\s*\(/,
+  /\bapplyChanges\s*\(/,
+  /\bpause\s*\(/,
+  /\bresume\s*\(/,
   /\bprojectBudget\b/,
   /\bstorageNamespace\b/,
 ];
@@ -34,12 +36,11 @@ export async function verifyPlayer(directory) {
     const info = await lstat(file);
     if (!info.isFile() || info.size === 0 || info.size > maxAssetBytes)
       throw new Error(`Invalid player artifact: ${name}`);
-    if (name.endsWith('.wasm') && !WebAssembly.validate(await readFile(file)))
-      throw new Error('Invalid playground WebAssembly module');
   }
   const js = await readFile(path.join(directory, 'haylen.js'), 'utf8');
   for (const contract of editorContract)
     if (!contract.test(js)) throw new Error(`The upstream playground API changed: ${contract.source}`);
+  return readWasm(path.join(directory, compressedWasmFile));
 }
 
 // The web SDK names the folder of its prebuilt player in the files of its slice.
@@ -60,12 +61,13 @@ export async function webPlayerFolder(engine) {
 
 export async function stagePlayer(engine, target) {
   const { folder: source, sdkRevision } = await webPlayerFolder(engine);
-  await verifyPlayer(source);
   const staging = target + '-staging';
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });
-  for (const name of runtimeNames)
+  for (const name of runtimeScripts)
     await cp(path.join(source, name), path.join(staging, name), { dereference: false });
+  await writeCompressedWasm(path.join(source, wasmFile), path.join(staging, compressedWasmFile));
+  const wasm = await verifyPlayer(staging);
   const git = existsSync(path.join(engine, '.git'))
     ? spawnSync('git', ['-C', engine, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
     : null;
@@ -74,9 +76,7 @@ export async function stagePlayer(engine, target) {
   const revision = git?.status === 0 ? git.stdout.trim() : null;
   if (revision && !/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid engine revision');
   if (!/^[a-f0-9]{64}$/.test(sdkRevision ?? '')) throw new Error('Invalid web SDK revision');
-  const sha256 = createHash('sha256')
-    .update(await readFile(path.join(staging, 'haylen.wasm')))
-    .digest('hex');
+  const sha256 = createHash('sha256').update(wasm).digest('hex');
   await writeFile(
     path.join(staging, 'manifest.json'),
     JSON.stringify({ schemaVersion: 1, engineRevision: revision, sdkRevision, sha256 }, null, 2) + '\n',

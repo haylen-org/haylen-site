@@ -1,6 +1,6 @@
 // Only this disposable frame owns the native player. Project data stays in the host.
 const token = location.hash.slice(1);
-const editorProtocol = 1;
+const editorProtocol = 2;
 let port;
 const send = (type, detail = {}) => port?.postMessage({ type, detail });
 
@@ -60,8 +60,18 @@ window.addEventListener('message', ({ source, origin, data, ports }) => {
     return;
   port = ports[0];
   port.onmessage = ({ data: message }) => command(message);
+  startProject(data.detail.bytes).catch((error) => send('fatal', { message: error.message }));
+});
+
+async function startProject(packageData) {
+  const response = await fetch('./runtime/haylen.wasm.gz');
+  if (!response.ok || !response.body)
+    throw new Error(`The preview runtime could not be downloaded (HTTP ${response.status}).`);
+  const decoded = response.body.pipeThrough(new DecompressionStream('gzip'));
+  const wasmBinary = new Uint8Array(await new Response(decoded).arrayBuffer());
   window.Module = {
     canvas: document.querySelector('canvas'),
+    wasmBinary,
     locateFile: (file) => new URL(`./runtime/${file}`, location.href).href,
     print: (line) => send('log', { line: String(line), level: 'info' }),
     printErr: (line) => send('log', { line: String(line), level: 'warning' }),
@@ -69,7 +79,7 @@ window.addEventListener('message', ({ source, origin, data, ports }) => {
     haylen: {
       development: true,
       graphicsApi: 'webGl2',
-      packageData: data.detail.bytes,
+      packageData,
       projectBudget,
       // Playground saves stay apart from the gallery samples served by the same origin.
       storageNamespace: 'playground',
@@ -94,7 +104,7 @@ window.addEventListener('message', ({ source, origin, data, ports }) => {
       message: 'The preview could not load. Connect to the internet and reload this tab, then press Play.',
     });
   document.head.append(script);
-});
+}
 window.addEventListener('error', (event) => {
   // Browser resize delivery can defer a notification without stopping the app.
   if (
