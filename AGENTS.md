@@ -2,7 +2,7 @@
 
 ## Purpose and public content
 
-This repository is the static website for [Haylen](https://github.com/haylen-org/haylen), an open-source C++ and Lua engine for games and apps. It contains Home, About, Demos and a local browser Playground, plus a branded 404 page. Cloudflare Pages hosts the website, editable player and complete compiled WebAssembly sample folders.
+This repository is the static website for [Haylen](https://github.com/haylen-org/haylen), an open-source C++ and Lua engine for games and apps. It contains Home, About, Demos and a local browser Playground, plus a Runner product page with privacy and terms pages and a branded 404 page. Cloudflare Pages hosts the website, editable player and complete compiled WebAssembly sample folders.
 
 Write new public copy in clear, common English. Refer to the language as C++ without a version number in public copy, metadata and artwork. Keep actual toolchain requirements in technical deployment documentation. Explain what a feature does before naming its implementation. Position Haylen as an engine for games and apps without repeatedly qualifying games as 2D in public headings, descriptions or sharing metadata. Describe graphics, physics, UI, audio, input, native plugins and supported platforms with specific examples. Do not add vague slogans, invented benchmarks, unsupported platform claims or claims of production certification. Future 3D support is not a current feature. Preserve accurate API names such as `haylen.graphics2d` in working code.
 
@@ -33,6 +33,8 @@ The README is a short project presentation, with the official mark and useful pr
 | `src/pages/home.html`                | Engine overview, feature illustrations, plugins, platforms and setup links.                                                    |
 | `src/pages/about.html`               | Architecture, native plugins, platform/API table, workflow and license.                                                        |
 | `src/pages/demos.html`               | Search/filter UI and the build-rendered sample catalogue.                                                                      |
+| `src/pages/runner.html`              | Runner overview, installation, local development and support links.                                                            |
+| `src/pages/runner/`                  | Public Runner privacy policy and terms of use linked from app stores.                                                          |
 | `src/pages/playground.html`          | Static editor shell, local project controls, game preview and help dialogs.                                                    |
 | `src/playground/`                    | Browser editor, project/ZIP storage, private player bridge, runtime host and scoped styles.                                    |
 | `src/public/playground/`             | Native canvas shell, Action Game game and Photo Social app projects.                                                           |
@@ -56,7 +58,7 @@ The README is a short project presentation, with the official mark and useful pr
 | `scripts/seo.mjs`                    | HTTPS-origin validation, canonical URLs, structured data and sitemap generation.                                               |
 | `scripts/build-web-demos.mjs`        | Upstream sample discovery, engine SDKs and orchestration of the real Haylen command line.                                      |
 | `scripts/demo-artifacts.mjs`         | File traversal, WASM packaging, full validation and static-host preload integration.                                           |
-| `tests/browser/site.spec.mjs`        | Minimal page-opening smoke checks for the four public pages.                                                                   |
+| `tests/browser/site.spec.mjs`        | Minimal page-opening smoke checks for the public pages.                                                                        |
 | `playwright.config.mjs`              | Website browser matrix and Wrangler preview lifecycle.                                                                         |
 | `.github/workflows/deploy-pages.yml` | Verification plus one complete Cloudflare Pages Direct Upload publisher.                                                       |
 | `.github/actions/`                   | Composite actions for Node dependencies, Ubuntu mirrors and the Haylen toolchain.                                              |

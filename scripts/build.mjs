@@ -66,6 +66,7 @@ function navLinks(page, prefix, mobile = false) {
     ['About', 'about/', 'about'],
     ['Demos', 'demos/', 'demos'],
     ['Playground', 'playground/', 'playground'],
+    ['Runner', 'runner/', 'runner'],
   ];
   return (
     links
@@ -179,6 +180,27 @@ async function main() {
       'Demos — Play Haylen games and apps in your browser',
       'Try Haylen games, apps and engine tests in your browser. Open each WebAssembly demo in a new tab and read its source code.',
       '../',
+    ],
+    [
+      'runner',
+      'runner/index.html',
+      'Haylen Runner — Run and test Haylen projects',
+      'Open Haylen projects from a link, QR code, ZIP or folder and test changes on your device.',
+      '../',
+    ],
+    [
+      'runner/privacy',
+      'runner/privacy/index.html',
+      'Privacy policy — Haylen Runner',
+      'Read how Haylen Runner handles project files, history, QR scanning and network access.',
+      '../../',
+    ],
+    [
+      'runner/terms',
+      'runner/terms/index.html',
+      'Terms of use — Haylen Runner',
+      'Read the terms for opening, running and testing projects in Haylen Runner.',
+      '../../',
     ],
   ];
   pages.push([

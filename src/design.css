@@ -657,6 +657,32 @@ code {
   height: 190px;
   object-fit: contain;
 }
+.runner-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.runner-policy {
+  max-width: 780px;
+}
+.runner-policy section {
+  margin-top: 36px;
+}
+.runner-policy h2 {
+  font-size: clamp(21px, 3vw, 28px);
+}
+.runner-policy section p {
+  color: var(--muted);
+  line-height: 1.85;
+  margin-top: 14px;
+}
+.runner-policy section a {
+  color: var(--cyan);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .about-principles {
   display: grid;
   grid-template-columns: 1fr 1.45fr;

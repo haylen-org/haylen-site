@@ -6,6 +6,9 @@ for (const [name, url] of [
   ['About', '/about/'],
   ['Demos', '/demos/'],
   ['Playground', '/playground/'],
+  ['Runner', '/runner/'],
+  ['Runner privacy policy', '/runner/privacy/'],
+  ['Runner terms of use', '/runner/terms/'],
 ]) {
   test(name + ' opens', async ({ page }) => {
     const errors = [];

@@ -28,7 +28,18 @@ export function validateSite(site, image) {
   };
 }
 
+const pageDetails = {
+  home: ['Home', 'WebPage'],
+  about: ['About', 'AboutPage'],
+  demos: ['Demos', 'CollectionPage'],
+  playground: ['Playground', 'WebPage'],
+  runner: ['Runner', 'WebPage'],
+  'runner/privacy': ['Privacy policy', 'WebPage'],
+  'runner/terms': ['Terms of use', 'WebPage'],
+};
+
 export function pageSeo(site, page, title, description) {
+  const [label, type] = pageDetails[page];
   const canonical = `${site.url}${page === 'home' ? '/' : `/${page}/`}`;
   const graph = [
     {
@@ -49,7 +60,7 @@ export function pageSeo(site, page, title, description) {
       publisher: { '@id': `${site.url}/#organization` },
     },
     {
-      '@type': { home: 'WebPage', about: 'AboutPage', demos: 'CollectionPage', playground: 'WebPage' }[page],
+      '@type': type,
       '@id': `${canonical}#webpage`,
       url: canonical,
       name: title,
@@ -76,12 +87,10 @@ export function pageSeo(site, page, title, description) {
       '@id': `${canonical}#breadcrumb`,
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Home', item: `${site.url}/` },
-        {
-          '@type': 'ListItem',
-          position: 2,
-          name: { about: 'About', demos: 'Demos', playground: 'Playground' }[page],
-          item: canonical,
-        },
+        ...(page.startsWith('runner/')
+          ? [{ '@type': 'ListItem', position: 2, name: pageDetails.runner[0], item: site.url + '/runner/' }]
+          : []),
+        { '@type': 'ListItem', position: page.startsWith('runner/') ? 3 : 2, name: label, item: canonical },
       ],
     });
   return {
