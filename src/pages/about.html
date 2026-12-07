@@ -192,12 +192,13 @@
 haylen new ~/apps/my-app \
   --name "My App" \
   --identifier com.example.myapp
+cd ~/apps/my-app
 
 <span class="code-comment"># Run the app</span>
-haylen run ~/apps/my-app
+haylen app run
 
 <span class="code-comment"># Build and run for the web</span>
-haylen run ~/apps/my-app --platform web</code></pre>
+haylen app run --target web</code></pre>
       <div class="terminal-footer">{{ICON_REFRESH}} Edit your code and see the changes.</div>
     </div>
   </div>
