@@ -1,12 +1,16 @@
 import { unpack } from './archive.mjs';
 import { limits } from './project.mjs';
 
+const runnerLink = 'haylen-runner://open/url/';
+
 export function projectZipUrl(text) {
+  const trimmed = text.trim();
   let url;
   try {
-    url = new URL(text.trim());
-    if (url.protocol === 'haylen-runner:' && url.hostname === 'open' && ['', '/'].includes(url.pathname)) {
-      url = new URL(url.searchParams.get('url'));
+    if (trimmed.toLowerCase().startsWith(runnerLink)) {
+      url = new URL(decodeURIComponent(trimmed.slice(runnerLink.length)));
+    } else {
+      url = new URL(trimmed);
     }
   } catch {
     throw new Error('Enter the full URL of a project ZIP, starting with https:// or http://.');
