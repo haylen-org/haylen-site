@@ -93,7 +93,7 @@ async function startProject(packageData) {
         document.querySelector('#loading').hidden = true;
         send('error', error);
       },
-      onStats: (stats) => send('stats', { fps: stats.fps, drawCalls: stats.drawCalls }),
+      onStats: (stats) => send('stats', { fps: stats.fps, drawCalls: stats.rendering.drawCalls }),
     },
   };
   const script = document.createElement('script');
