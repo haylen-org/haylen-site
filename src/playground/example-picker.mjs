@@ -1,4 +1,6 @@
 export class ExamplePicker {
+  static copiedDuration = 2000;
+
   constructor(projects, onChoose) {
     this.projects = projects;
     this.onChoose = onChoose;
@@ -12,6 +14,7 @@ export class ExamplePicker {
     this.codeDownload = document.querySelector('#example-qr-download');
     this.codeStatus = document.querySelector('#example-qr-status');
     this.request = 0;
+    this.copiedTimers = new WeakMap();
 
     this.codeImage.addEventListener('error', () => {
       this.codeImage.hidden = true;
@@ -51,7 +54,26 @@ export class ExamplePicker {
     const code = card.querySelector('.pg-example-code');
     code.setAttribute('aria-label', `Show QR code for ${example.name}`);
     code.addEventListener('click', () => this.showCode(example));
+
+    const copy = card.querySelector('.pg-example-copy');
+    copy.setAttribute('aria-label', `Copy the ZIP URL of ${example.name}`);
+    copy.addEventListener('click', () => this.copyUrl(example, copy));
     return card;
+  }
+
+  async copyUrl(example, button) {
+    clearTimeout(this.copiedTimers.get(button));
+    button.classList.remove('pg-copied');
+    try {
+      await navigator.clipboard.writeText(example.url);
+    } catch {
+      this.status.textContent = `Your browser did not allow copying. The ZIP URL is ${example.url}`;
+      return;
+    }
+    button.classList.add('pg-copied');
+    this.status.textContent = `Copied the ZIP URL of ${example.name}.`;
+    const timer = setTimeout(() => button.classList.remove('pg-copied'), ExamplePicker.copiedDuration);
+    this.copiedTimers.set(button, timer);
   }
 
   showCode(example) {

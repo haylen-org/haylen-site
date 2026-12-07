@@ -36,8 +36,8 @@ export async function buildPlaygroundExamples(root, dist, origin) {
     const codeName = example.id + '.svg';
     example.archive = '/examples/' + archiveName;
     example.qr = './example-codes/' + codeName;
-    const url = new URL(example.archive, origin).href;
-    const svg = encodeQR(url, 'svg', { border: 4 });
+    example.url = new URL(example.archive, origin).href;
+    const svg = encodeQR(example.url, 'svg', { border: 4 });
     await Promise.all([
       writeFile(path.join(archives, archiveName), zip),
       writeFile(path.join(codes, codeName), svg + '\n'),

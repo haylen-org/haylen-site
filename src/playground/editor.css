@@ -895,6 +895,28 @@ body[data-page='playground'] #main {
 .pg-example-qr .pg-button {
   min-height: 44px;
 }
+.pg-button.pg-example-copy {
+  display: inline-grid;
+  place-items: center;
+}
+.pg-example-copy > span {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 7px;
+}
+.pg-example-copy .pg-copy-done,
+.pg-example-copy.pg-copied .pg-copy-ready {
+  visibility: hidden;
+}
+.pg-example-copy.pg-copied .pg-copy-done {
+  visibility: visible;
+}
+.pg-example-copy.pg-copied,
+.pg-example-copy.pg-copied:hover:not(:disabled) {
+  border-color: #a5afff;
+  color: #dfe3ff;
+}
 .pg-example-qr {
   width: min(390px, calc(100% - 32px));
 }

@@ -48,6 +48,7 @@ const uiIcons = {
   DOWNLOAD: 'download',
   QR_CODE: 'qr-code',
   LINK: 'link-2',
+  COPY: 'copy',
   CAMERA: 'camera',
   TRASH: 'trash-2',
   CHEVRON: 'chevron-right',
