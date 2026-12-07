@@ -53,7 +53,8 @@
     "category": "Apps",
     "description": "A social app with a photo feed, profiles and messages.",
     "cover": "photo",
-    "image": "apps-photo-social-preview.png"
+    "image": "apps-photo-social-preview.png",
+    "playgroundDefault": true
   },
   {
     "path": "apps/ride-hailing",
@@ -101,7 +102,8 @@
     "category": "Tests",
     "description": "A collection of engine tests for graphics, physics, UI, audio and other features.",
     "cover": "tests",
-    "image": "tests-preview.png"
+    "image": "tests-preview.png",
+    "playgroundExclusion": "The test project holds more than 1,400 files and folders, past the 1,000 that a Playground project can hold."
   },
   {
     "path": "cpp/embedding",
@@ -109,6 +111,7 @@
     "category": "C++",
     "description": "A C++ project that uses Haylen to draw its logo, text and an animated orbit.",
     "cover": "cpp",
-    "image": "cpp-embedding-preview.png"
+    "image": "cpp-embedding-preview.png",
+    "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
   }
 ]

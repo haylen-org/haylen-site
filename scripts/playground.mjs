@@ -7,13 +7,14 @@ import { filesUnder } from './demo-artifacts.mjs';
 import { runtimeNames, verifyPlayer } from './playground-runtime.mjs';
 import { buildPlaygroundExamples } from './playground-examples.mjs';
 
-export async function buildPlayground(root, dist, origin) {
+export async function buildPlayground(root, dist, origin, samples) {
   const source = path.join(root, '.cache/web-player');
   const available = existsSync(source);
   if (!available && process.env.HAYLEN_REQUIRE_PLAYGROUND_RUNTIME === '1')
     throw new Error(
       'Production requires the editable Haylen playground player. Run npm run playground:runtime.',
     );
+  let playerRevision = null;
   if (available) {
     const wasm = await verifyPlayer(source);
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
@@ -24,6 +25,7 @@ export async function buildPlayground(root, dist, origin) {
       (manifest.engineRevision !== null && !/^[a-f0-9]{40}$/.test(manifest.engineRevision))
     )
       throw new Error('Invalid playground player provenance');
+    playerRevision = manifest.engineRevision;
     await mkdir(path.join(dist, 'playground/runtime'), { recursive: true });
     for (const name of [...runtimeNames, 'manifest.json'])
       await cp(path.join(source, name), path.join(dist, 'playground/runtime', name));
@@ -33,14 +35,13 @@ export async function buildPlayground(root, dist, origin) {
     entryPoints: { editor: 'src/playground/editor.mjs', 'runtime-host': 'src/playground/runtime.mjs' },
     outdir: path.join(dist, 'playground'),
     bundle: true,
-    external: ['./starter/*'],
     format: 'esm',
     minify: true,
     target: ['chrome111', 'firefox128', 'safari16.4'],
     legalComments: 'external',
     metafile: true,
   });
-  await buildPlaygroundExamples(root, dist, origin);
+  const examples = await buildPlaygroundExamples(dist, origin, samples, playerRevision);
   // Keep MIT notices with the static bundle, including transitive editor packages.
   const packages = [
     ...new Set(
@@ -62,10 +63,10 @@ export async function buildPlayground(root, dist, origin) {
     notices.push(`${name}\n${license}`);
   }
   await writeFile(path.join(dist, 'licenses/playground.txt'), notices.join('\n\n'));
-  return available;
+  return { available, examples };
 }
 
-export async function buildOfflineCache(dist, available) {
+export async function buildOfflineCache(dist, available, examples) {
   const paths = [
     '/playground/',
     '/assets/site.css',
@@ -73,6 +74,10 @@ export async function buildOfflineCache(dist, available) {
     '/favicon.svg',
     '/assets/brand/logo.svg',
   ];
+  // The example projects live under `/examples/` and their pictures beside the gallery's.
+  for (const example of examples.projects) paths.push(example.archive);
+  for (const image of new Set(examples.projects.map((example) => example.image)))
+    if (!paths.includes(image)) paths.push(image);
   for await (const file of filesUnder(path.join(dist, 'playground'))) {
     const relative = path.relative(dist, file).split(path.sep).join('/');
     if (relative === 'playground/index.html' || relative.endsWith('.LEGAL.txt')) continue;

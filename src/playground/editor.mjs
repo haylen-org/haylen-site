@@ -811,7 +811,7 @@ async function chooseExample(example) {
     return;
   setBusy(true);
   try {
-    const next = await examples.load(example.id);
+    const next = await examples.load(example.path);
     replaceProject(next);
     await saveNow();
     status(`${example.name} loaded.`);

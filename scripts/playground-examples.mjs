@@ -1,48 +1,179 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { encodeQR } from 'qr';
 import { pack } from '../src/playground/archive.mjs';
 import { Project } from '../src/playground/project.mjs';
 import { filesUnder } from './demo-artifacts.mjs';
 
-export async function buildPlaygroundExamples(root, dist, origin) {
-  const catalog = path.join(root, 'src/data/playground-examples.json');
-  const examples = JSON.parse(await readFile(catalog, 'utf8'));
-  const archives = path.join(dist, 'examples');
-  const codes = path.join(dist, 'playground/example-codes');
-  await Promise.all([mkdir(archives, { recursive: true }), mkdir(codes, { recursive: true })]);
+const root = fileURLToPath(new URL('../', import.meta.url));
+export const examplesSource = path.join(root, '.cache/playground-examples');
 
-  const ids = new Set();
-  for (const example of examples.projects) {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(example.id) || ids.has(example.id))
-      throw new Error('Invalid or duplicate playground example ID.');
-    if (!/^(?:starter|examples\/[a-z0-9-]+)$/.test(example.directory))
-      throw new Error('Invalid playground example directory.');
-    ids.add(example.id);
+// Every Lua sample of the catalogue is a Playground example unless the catalogue gives the
+// reason it cannot be one.
+export function exampleSamples(samples) {
+  return samples.filter((sample) => !sample.playgroundExclusion);
+}
 
-    const source = path.join(root, 'src/public/playground', example.directory);
-    const files = [];
-    for await (const file of filesUnder(source))
-      files.push(path.relative(source, file).split(path.sep).join('/'));
-    for (const required of ['haylen.json', 'source/main.lua', example.preview])
-      if (!files.includes(required)) throw new Error(`Example ${example.id} is missing ${required}.`);
-
-    example.files = files.sort();
-    const entries = await Promise.all(
-      example.files.map(async (file) => [file, await readFile(path.join(source, file))]),
+function git(engine, args) {
+  const result = spawnSync('git', ['-C', engine, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 ** 2 });
+  if (result.error || result.status !== 0)
+    throw new Error(
+      `Git could not read the Haylen checkout: ${result.error?.message || result.stderr.trim()}`,
     );
-    const zip = await pack(new Project(entries));
-    const archiveName = example.id + '.zip';
-    const codeName = example.id + '.svg';
-    example.archive = '/examples/' + archiveName;
-    example.qr = './example-codes/' + codeName;
-    example.url = new URL(example.archive, origin).href;
-    const svg = encodeQR(example.url, 'svg', { border: 4 });
-    await Promise.all([
-      writeFile(path.join(archives, archiveName), zip),
-      writeFile(path.join(codes, codeName), svg + '\n'),
-    ]);
+  return result.stdout;
+}
+
+// The tracked files under a folder of the engine checkout, relative to that folder, so no
+// file that Git ignores, such as the state of a file browser, reaches an example.
+function trackedFiles(engine, folder) {
+  const prefix = path.relative(engine, folder).split(path.sep).join('/') + '/';
+  return git(engine, ['ls-files', '-z', '--', prefix])
+    .split('\0')
+    .filter(Boolean)
+    .map((file) => file.slice(prefix.length));
+}
+
+// A Haylen package carries `haylen.json`, the Lua modules under `source/`, the assets under
+// `content/` and, for every plugin that `haylen.json` lists, its `plugin.json` and `source/`.
+function packageFiles(engine, sample, app) {
+  const folder = path.join(engine, 'samples', sample.path);
+  const files = trackedFiles(engine, folder)
+    .filter((file) => file === 'haylen.json' || /^(?:source|content)\//.test(file))
+    .map((file) => [file, path.join(folder, file)]);
+  for (const [id, entry] of Object.entries(app.plugins ?? {})) {
+    if (entry.git)
+      throw new Error(`The plugin ${id} of ${sample.path} comes from Git, which an example cannot hold.`);
+    const plugin = path.resolve(folder, entry.path ?? path.join('plugins', id));
+    const pluginFiles = trackedFiles(engine, plugin).filter(
+      (file) => file === 'plugin.json' || file.startsWith('source/'),
+    );
+    if (!pluginFiles.includes('plugin.json'))
+      throw new Error(`The plugin ${id} of ${sample.path} has no plugin.json.`);
+    for (const file of pluginFiles) files.push([`plugins/${id}/${file}`, path.join(plugin, file)]);
   }
-  if (!ids.has(examples.default)) throw new Error('Missing default playground example.');
-  await writeFile(path.join(dist, 'playground/examples.json'), JSON.stringify(examples) + '\n');
+  return files;
+}
+
+// Copies the package of every example from the samples of a Haylen checkout into
+// `.cache/playground-examples/`, after checking that the Playground can hold it.
+export async function stageExamples(engine, target = examplesSource) {
+  if (!existsSync(path.join(engine, '.git')) || !existsSync(path.join(engine, 'samples')))
+    throw new Error(`Not a Git checkout of Haylen with its samples: ${engine}`);
+  const samples = JSON.parse(await readFile(path.join(root, 'src/data/samples.json'), 'utf8'));
+  const staging = target + '-staging';
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { recursive: true });
+
+  const examples = [];
+  for (const sample of exampleSamples(samples)) {
+    const manifest = path.join(engine, 'samples', sample.path, 'haylen.json');
+    if (!existsSync(manifest)) throw new Error(`The sample ${sample.path} is not in the Haylen checkout.`);
+    const app = JSON.parse(await readFile(manifest, 'utf8'));
+    if (app.kind === 'cpp')
+      throw new Error(
+        `${sample.path} is a C++ app, which the Playground cannot run. Give it a playgroundExclusion in src/data/samples.json.`,
+      );
+    const files = packageFiles(engine, sample, app);
+    if (!files.some(([file]) => file === 'source/main.lua'))
+      throw new Error(`The sample ${sample.path} has no source/main.lua.`);
+
+    // The editor and the player refuse a project past these limits, so a sample that
+    // outgrows them fails here and needs a playgroundExclusion with its reason.
+    const entries = await Promise.all(files.map(async ([name, file]) => [name, await readFile(file)]));
+    try {
+      new Project(entries);
+    } catch (error) {
+      throw new Error(`The sample ${sample.path} does not fit in a Playground project. ${error.message}`);
+    }
+    for (const [name, file] of files) {
+      const destination = path.join(staging, sample.path, name);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await cp(file, destination, { dereference: false, errorOnExist: true, force: false });
+    }
+    examples.push(sample.path);
+  }
+
+  const revision = git(engine, ['rev-parse', 'HEAD']).trim();
+  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid engine revision');
+  await writeFile(
+    path.join(staging, 'manifest.json'),
+    JSON.stringify({ schemaVersion: 1, engineRevision: revision, examples }, null, 2) + '\n',
+  );
+  await rm(target, { recursive: true, force: true });
+  await rename(staging, target);
+  return examples;
+}
+
+async function readStaged(samples) {
+  const file = path.join(examplesSource, 'manifest.json');
+  if (!existsSync(file))
+    throw new Error(
+      'The Playground examples were not staged. Run npm run playground:examples -- --engine-dir ../haylen.',
+    );
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  const expected = exampleSamples(samples)
+    .map((sample) => sample.path)
+    .sort();
+  if (
+    manifest.schemaVersion !== 1 ||
+    !/^[a-f0-9]{40}$/.test(manifest.engineRevision ?? '') ||
+    !Array.isArray(manifest.examples) ||
+    [...manifest.examples].sort().join('\n') !== expected.join('\n')
+  )
+    throw new Error(
+      'The staged Playground examples do not match the sample catalogue. Run npm run playground:examples again.',
+    );
+  return manifest;
+}
+
+// Writes the catalogue of the editor, the ZIP of every example under `/examples/` and its
+// QR code, all from the staged packages. The player and the examples must come from one
+// Haylen revision, since each sample is written for the player of its revision.
+export async function buildPlaygroundExamples(dist, origin, samples, playerRevision) {
+  const staged = await readStaged(samples);
+  if (playerRevision && playerRevision !== staged.engineRevision)
+    throw new Error(
+      'The Playground player and its examples come from different Haylen revisions. Stage both from the same checkout.',
+    );
+  const codes = path.join(dist, 'playground/example-codes');
+  const projects = [];
+  for (const sample of exampleSamples(samples)) {
+    const source = path.join(examplesSource, sample.path);
+    const entries = [];
+    for await (const file of filesUnder(source))
+      entries.push([path.relative(source, file).split(path.sep).join('/'), await readFile(file)]);
+    entries.sort(([a], [b]) => (a < b ? -1 : 1));
+    const zip = await pack(new Project(entries));
+    const archive = `/examples/${sample.path}.zip`;
+    const qr = `example-codes/${sample.path}.svg`;
+    const url = new URL(archive, origin).href;
+    await mkdir(path.dirname(path.join(dist, archive)), { recursive: true });
+    await mkdir(path.dirname(path.join(dist, 'playground', qr)), { recursive: true });
+    await writeFile(path.join(dist, archive), zip);
+    await writeFile(path.join(dist, 'playground', qr), encodeQR(url, 'svg', { border: 4 }) + '\n');
+    projects.push({
+      path: sample.path,
+      name: sample.name,
+      category: sample.category,
+      description: sample.description,
+      image: sample.image ? `/assets/samples/${sample.image}` : '/favicon.svg',
+      archive,
+      qr: './' + qr,
+      url,
+    });
+  }
+  const catalog = { default: samples.find((sample) => sample.playgroundDefault).path, projects };
+  await writeFile(path.join(dist, 'playground/examples.json'), JSON.stringify(catalog) + '\n');
+  return catalog;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args.length !== 2 || args[0] !== '--engine-dir')
+    throw new Error('Use --engine-dir <Haylen checkout with its samples>');
+  const examples = await stageExamples(await realpath(args[1]));
+  console.log(`Staged ${examples.length} Playground examples: ${examples.join(', ')}.`);
 }

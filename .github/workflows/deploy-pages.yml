@@ -32,6 +32,17 @@ jobs:
       - name: Format
         run: npm run format:check
 
+      - name: Checkout Haylen
+        uses: actions/checkout@v4
+        with:
+          repository: haylen-org/haylen
+          ref: main
+          path: haylen-engine
+          sparse-checkout: samples
+
+      - name: Stage Examples
+        run: npm run playground:examples -- --engine-dir ./haylen-engine
+
       - name: Build
         run: npm run build
 
@@ -103,6 +114,9 @@ jobs:
 
       - name: Stage Player
         run: npm run playground:runtime -- --engine-dir ./haylen-engine
+
+      - name: Stage Examples
+        run: npm run playground:examples -- --engine-dir ./haylen-engine
 
       - name: Build
         run: npm run build

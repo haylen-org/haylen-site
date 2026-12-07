@@ -6,13 +6,14 @@ The website is entirely static. Node.js 22 compiles its HTML and Tailwind CSS 4.
 
 ```sh
 npm install
+npm run playground:examples -- --engine-dir ../haylen
 npm run build
 npx playwright install chromium firefox webkit
 npm test
 npm run preview
 ```
 
-The preview uses Wrangler, including the actual Cloudflare headers and redirects. The website alone builds without Python or the engine checkout. Samples without compiled assets have a source link and a pending web status.
+The preview uses Wrangler, including the actual Cloudflare headers and redirects. The website builds without Python or native tools. It needs only the Playground examples, which `playground:examples` copies from the samples of a Git checkout of Haylen. Samples without compiled assets have a source link and a pending web status.
 
 ## Complete release with every sample
 
@@ -20,6 +21,7 @@ The preview uses Wrangler, including the actual Cloudflare headers and redirects
 npm ci
 npm run demos:build -- --engine-dir ../haylen --jobs 3
 npm run playground:runtime -- --engine-dir ../haylen
+npm run playground:examples -- --engine-dir ../haylen
 HAYLEN_REQUIRE_ALL_DEMOS=1 HAYLEN_REQUIRE_PLAYGROUND_RUNTIME=1 npm run build
 npx playwright install chromium firefox webkit
 npm test
@@ -53,10 +55,13 @@ dist/
     runtime.html
     runtime-host.js
     examples.json
-    examples/
-    starter/
+    example-codes/
     runtime/
     sw.js
+  examples/
+    games/tiny-island.zip
+    apps/photo-social.zip
+    …
   404.html
   favicon.svg
   assets/
@@ -97,7 +102,7 @@ Configure these values in the website's GitHub repository:
 | Variable or secret | `CLOUDFLARE_PAGES_PROJECT` | Exact name of the Direct Upload project; variable takes precedence. |
 | Optional variable  | `CLOUDFLARE_MAX_FILES`     | File-count allowance for the actual Pages plan; defaults to 20000.  |
 
-Push to `main` or run **Publish** manually. Pull requests run the page-opening smoke checks without production uploads. Production validates configuration, checks out Haylen `main`, compiles every sample, stages the editable player, validates the complete static output and uploads **all of `dist/` once**. It does not run games or native browser tests. Publication requires `CLOUDFLARE_PAGES_PROJECT`; missing credentials, a failed build, missing artifacts or exceeded hosting limits stop the upload.
+Push to `main` or run **Publish** manually. Pull requests check out the samples of Haylen `main`, stage the examples and run the page-opening smoke checks without production uploads. Production validates configuration, checks out Haylen `main`, compiles every sample, stages the editable player and the examples, validates the complete static output and uploads **all of `dist/` once**. It does not run games or native browser tests. Publication requires `CLOUDFLARE_PAGES_PROJECT`; missing credentials, a failed build, missing artifacts or exceeded hosting limits stop the upload.
 
 The workflow keeps **Verify** and **Deploy** in one file. The actions under `.github/actions/` prepare Node and npm, configure Ubuntu mirrors, and install the Haylen toolchain.
 
@@ -113,9 +118,9 @@ The Import menu opens a project ZIP from a local file, a URL or a QR code scanne
 
 After installing the web SDK upstream (`haylen sdk build --target web`, which `demos:build` also runs), run `npm run playground:runtime -- --engine-dir ../haylen`. The command stages the three page-mode scripts and gzip module under ignored `.cache/web-player/`. It validates the full decoded WASM and version 2 of the editor contract, and records the decoded digest, Git revision and SDK source revision. It does not rebuild or patch the engine. The site builder injects this player into `dist/playground/runtime/`. Production sets `HAYLEN_REQUIRE_PLAYGROUND_RUNTIME=1` and fails when it is missing or invalid; a website-only build retains editing/export with Play disabled.
 
-The production workflow stages the player after sample compilation, validates its static bundle and publishes it in the same `dist/` upload. No extra Cloudflare service, API key, database or application server is needed.
+The production workflow stages the player and the examples after sample compilation, validates its static bundle and publishes it in the same `dist/` upload. No extra Cloudflare service, API key, database or application server is needed.
 
-The browser service worker caches only the playground and its runtime/shared assets. Wait for **Available offline** before disconnecting. First visits still require a download. Updates activate when old playground tabs close or through the update button in Help; they do not force-reload unsaved work. Files are local to this domain and browser profile. Export ZIPs as backups; clearing browser storage can remove the workspace and offline cache. Use one editing tab per workspace.
+The browser service worker caches only the playground, its runtime/shared assets and the ZIP, picture and QR image of every example. Wait for **Available offline** before disconnecting. First visits still require a download. Updates activate when old playground tabs close or through the update button in Help; they do not force-reload unsaved work. Files are local to this domain and browser profile. Export ZIPs as backups; clearing browser storage can remove the workspace and offline cache. Use one editing tab per workspace.
 
 The preview talks to the player through Haylen's versioned editor contract. Each project is limited to 1,000 files and 64 MiB in the player as in the editor, and its saved data stays in a storage namespace apart from the gallery samples. The preview recovers ordinary Lua errors, and in development the player stops Lua code that runs past its execution budget with an error and a way to restart. A finalizer that never ends or a native loop can still hold the preview's single thread, so the preview is no hard sandbox. C++ and native plugin compilation still use Haylen's normal toolchain.
 
@@ -123,17 +128,23 @@ Run `npm run test:browser` for simple page-opening smoke checks. These do not ex
 
 ## Playground examples
 
-The Examples menu loads complete editable projects from `src/data/playground-examples.json`. Photo Social is the default for new workspaces; existing saved projects are restored unchanged. Action Game remains available as a separate game example. All examples use version `1.0.0`. Switching projects confirms replacement and preserves a chance to export the current files first. Example source files and QR images are included in the offline cache.
+The examples are Haylen's own Lua samples, the same projects as Web demos, with the same names, descriptions and pictures. `src/data/samples.json` is the one catalogue of both. The site keeps no example project of its own.
 
-Each example has a **QR code** button. Open **Scan a QR code** in Haylen Runner and scan the dialog to open the example on your device. The code encodes the canonical HTTPS address of the project ZIP. The build writes each ZIP under `/examples/` from the same source files used by the editor. **Download ZIP** in the dialog downloads the same project. **Copy ZIP URL** on each example copies that same canonical address to the clipboard, so it can be pasted into Haylen Runner or shared, and the button shows **Copied** for two seconds.
+```sh
+npm run playground:examples -- --engine-dir ../haylen
+```
 
-Help shows the build date and time in the browser's local time; its tooltip contains the exact UTC timestamp. Build details have no permanent bar in the editor. Online reloads revalidate IDE files with the server. Without a connection, the service worker falls back to a complete cached build. When a new offline build is ready, Update playground in Help saves the workspace, activates that build and reloads the page. It does not replace saved project files. The Auto update checkbox controls hot reload of the running project. Load an example again through Examples to receive its latest source. Browsers using the earlier cache-first worker may need to close all playground tabs once to activate this update.
+The command copies each example from the samples of a Git checkout of Haylen into ignored `.cache/playground-examples/`. It copies exactly what a Haylen package carries: `haylen.json`, the Lua modules under `source/`, the assets under `content/` and, for every plugin that `haylen.json` lists, its `plugin.json` and `source/`. It takes only the files that Git tracks and records the engine revision. Stage the examples from the same checkout as the player, because each sample is written for the player of its revision, and the build fails when the two revisions differ.
 
-Preview controls offer Fit, smartphone (390 × 844), tablet (768 × 1024) and desktop (1280 × 800) viewports. The existing app frame resizes without restarting and scales to fit the editor. Rotate swaps the viewport width and height without restarting the app. Choosing a preset restores its default orientation. These controls do not emulate physical device hardware. Hiding the console gives its space to the preview. Action Game uses K for dash and J for attacks, with controller and touch bindings kept in its project input file.
+A sample becomes an example unless its catalogue entry has a `playgroundExclusion` with the reason. The C++ Embedding sample is left out because C++ apps need the Haylen toolchain to compile. The test project is left out because it holds more than 1,400 files and folders, past the 1,000 that a Playground project can hold. Both stay in Web demos. The command fails on a C++ app or a sample past the project limits that has no exclusion, so no sample is left out in silence. `playgroundDefault` marks the example of new workspaces, Photo Social. Existing saved projects are restored unchanged.
 
-Photo Social is Haylen's Photo Social sample with a sign-in flow added, so it shows how an app moves between screens the way phone and tablet apps do. Signing in and out changes the whole app, so the sign-in flow and the main app are two scenes. Inside the main app the frame mounts once: the rail of a wide window or the bar of icons of a phone stays still while screens slide in the middle, each tab keeps its own stack and scroll, messages show the conversations beside the chat on a wide window, and a new post and the stories open over everything as flows with their own bars. The sign-in flow works the same way, with its picture staying beside the forms.
+The build packs each example into `/examples/<category>/<sample>.zip`, such as `/examples/games/tiny-island.zip`, and writes its QR code and the catalogue of the Examples menu. The menu shows each example with its Web demos picture. Loading an example downloads that ZIP and checks it like an imported ZIP. Switching projects confirms replacement and preserves a chance to export the current files first.
 
-Sign in, account creation and password resets call [httpbin.org](https://httpbin.org), a public service for testing HTTP clients, over HTTPS from `source/services/accounts.lua`. Sign in uses HTTP Basic authentication and treats status 401 as a wrong password; the other two POST JSON and check the echoed answer. The demo account is `rosa@example.com` / `explore123`. Accounts and social records stay in memory during the running app session, and the sign-in screen asks people to use only the demo account.
+Each example has a **QR code** button. Open **Scan a QR code** in Haylen Runner and scan the dialog to open the example on your device. The code encodes the canonical HTTPS address of the project ZIP. **Download ZIP** in the dialog downloads the same project. **Copy ZIP URL** on each example copies that same canonical address to the clipboard, so it can be pasted into Haylen Runner or shared, and the button shows **Copied** for two seconds.
+
+Help shows the build date and time in the browser's local time; its tooltip contains the exact UTC timestamp. Build details have no permanent bar in the editor. Online reloads revalidate IDE files with the server. Without a connection, the service worker falls back to a complete cached build. When a new offline build is ready, Update playground in Help saves the workspace, activates that build and reloads the page. It does not replace saved project files. The Auto update checkbox controls hot reload of the running project. Load an example again through Examples to receive its latest source.
+
+Preview controls offer Fit, smartphone (390 × 844), tablet (768 × 1024) and desktop (1280 × 800) viewports. The existing app frame resizes without restarting and scales to fit the editor. Rotate swaps the viewport width and height without restarting the app. Choosing a preset restores its default orientation. These controls do not emulate physical device hardware. Hiding the console gives its space to the preview.
 
 ## Search and social previews
 

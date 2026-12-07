@@ -1,6 +1,6 @@
-import { Project } from './project.mjs';
+import { unpack } from './archive.mjs';
 
-// Every example is an ordinary project. Loading one never merges its files.
+// Every example is the ZIP of a Haylen sample. Loading one never merges its files.
 export class ExampleProjects {
   async catalog() {
     if (!this.manifest) {
@@ -11,19 +11,13 @@ export class ExampleProjects {
     return this.manifest;
   }
 
-  async load(id) {
+  async load(path) {
     const catalog = await this.catalog();
-    const example = catalog.projects.find((project) => project.id === (id ?? catalog.default));
+    const example = catalog.projects.find((project) => project.path === (path ?? catalog.default));
     if (!example)
       throw new Error('This example could not be found. Reload the page and choose an example again.');
-    const files = await Promise.all(
-      example.files.map(async (path) => {
-        const response = await fetch(`./${example.directory}/${path}`);
-        if (!response.ok)
-          throw new Error(`Could not load the file ${path}. Check your connection and try again.`);
-        return [path, new Uint8Array(await response.arrayBuffer())];
-      }),
-    );
-    return new Project(files);
+    const response = await fetch(example.archive);
+    if (!response.ok) throw new Error(`Could not load ${example.name}. Check your connection and try again.`);
+    return unpack(new Uint8Array(await response.arrayBuffer()));
   }
 }

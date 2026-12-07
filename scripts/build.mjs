@@ -56,8 +56,19 @@ function validateSamples(samples) {
       if (typeof sample[property] !== 'string' || !sample[property].trim())
         throw new Error(`Missing ${property} for ${sample.path}`);
     }
+    if ('playgroundDefault' in sample && sample.playgroundDefault !== true)
+      throw new Error(`playgroundDefault of ${sample.path} must be true or absent`);
+    if (
+      'playgroundExclusion' in sample &&
+      (typeof sample.playgroundExclusion !== 'string' || !/^[A-Z].*\.$/.test(sample.playgroundExclusion))
+    )
+      throw new Error(`playgroundExclusion of ${sample.path} must be a sentence with the reason`);
+    if (sample.playgroundDefault && sample.playgroundExclusion)
+      throw new Error(`The default Playground example cannot be excluded: ${sample.path}`);
     seen.add(sample.path);
   }
+  if (samples.filter((sample) => sample.playgroundDefault).length !== 1)
+    throw new Error('Exactly one sample must be the default Playground example');
 }
 
 function navLinks(page, prefix, mobile = false) {
@@ -226,7 +237,7 @@ async function main() {
   );
   await writeFile(path.join(dist, 'sitemap.xml'), sitemap(site, pages));
   const manifest = await publishDemos(samples);
-  const playgroundAvailable = await buildPlayground(root, dist, site.url);
+  const playground = await buildPlayground(root, dist, site.url, samples);
   const published = Object.keys(manifest.samples).length;
   const categories = ['all', ...new Set(samples.map((sample) => sample.category.toLowerCase()))];
   const categoryNames = {
@@ -246,7 +257,7 @@ async function main() {
   const tokens = {
     ...icons,
     PAGE_ASSETS: '',
-    PLAYGROUND_RUNTIME: playgroundAvailable ? 'available' : 'unavailable',
+    PLAYGROUND_RUNTIME: playground.available ? 'available' : 'unavailable',
     BUILD_TIME_ISO: new Date().toISOString(),
     SAMPLE_COUNT: samples.length,
     PUBLISHED_COUNT: published,
@@ -311,7 +322,7 @@ async function main() {
   );
   if (css.error || css.status !== 0)
     throw new Error(`Tailwind build failed: ${css.error?.message ?? css.status}`);
-  await buildOfflineCache(dist, playgroundAvailable);
+  await buildOfflineCache(dist, playground.available, playground.examples);
   let count = 0;
   for await (const file of filesUnder(dist)) {
     if ((await stat(file)).size > maxAssetBytes)
@@ -323,7 +334,7 @@ async function main() {
     throw new Error('CLOUDFLARE_MAX_FILES must be an integer from 1 to 100000 matching your Pages plan');
   if (count > maxFiles) throw new Error(`Cloudflare Pages file limit exceeded: ${count}/${maxFiles}`);
   console.log(
-    `Built ${pages.length} pages + 404, ${samples.length} samples, ${published} WASM builds, ${count} files.`,
+    `Built ${pages.length} pages + 404, ${samples.length} samples, ${published} WASM builds, ${playground.examples.projects.length} Playground examples, ${count} files.`,
   );
 }
 

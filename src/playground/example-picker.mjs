@@ -39,7 +39,7 @@ export class ExamplePicker {
 
   createCard(example) {
     const card = this.card.content.cloneNode(true);
-    card.querySelector('img').src = `./${example.directory}/${example.preview}`;
+    card.querySelector('img').src = example.image;
     card.querySelector('.pg-example-category').textContent = example.category;
     card.querySelector('.pg-example-name').textContent = example.name;
     card.querySelector('.pg-example-description').textContent = example.description;
