@@ -65,38 +65,6 @@
     "image": "apps-ride-hailing-preview.png"
   },
   {
-    "path": "stress/many-sprites",
-    "name": "Many Sprites",
-    "category": "Stress",
-    "description": "A rendering test with large numbers of sprites. Change the count to see how it runs.",
-    "cover": "sprites",
-    "image": "stress-many-sprites-preview.png"
-  },
-  {
-    "path": "stress/many-bodies",
-    "name": "Many Bodies",
-    "category": "Stress",
-    "description": "A physics test with moving bodies, collisions and controls for adding more objects.",
-    "cover": "bodies",
-    "image": "stress-many-bodies-preview.png"
-  },
-  {
-    "path": "stress/streamed-map",
-    "name": "Streamed Map",
-    "category": "Stress",
-    "description": "A scrolling tile map that loads more of the world as the camera moves.",
-    "cover": "map",
-    "image": "stress-streamed-map-preview.png"
-  },
-  {
-    "path": "stress/busy-interface",
-    "name": "Busy Interface",
-    "category": "Stress",
-    "description": "A live dashboard with charts, lists and many changing UI elements.",
-    "cover": "ui",
-    "image": "stress-busy-interface-preview.png"
-  },
-  {
     "path": "tests",
     "name": "Haylen Tests",
     "category": "Tests",

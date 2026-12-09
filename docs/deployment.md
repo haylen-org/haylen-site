@@ -79,10 +79,6 @@ dist/
     apps/ride-hailing/index.html
     apps/car-dashboard/index.html
     apps/smart-home/index.html
-    stress/many-sprites/index.html
-    stress/many-bodies/index.html
-    stress/streamed-map/index.html
-    stress/busy-interface/index.html
     tests/index.html
     cpp/embedding/index.html
 ```

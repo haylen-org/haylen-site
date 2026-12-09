@@ -4,7 +4,7 @@ import { gunzip, gzip } from 'node:zlib';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-export const samplePathPattern = /^(?:(?:apps|games|stress|cpp)\/[a-z0-9-]+|tests)$/;
+export const samplePathPattern = /^(?:(?:apps|games|cpp)\/[a-z0-9-]+|tests)$/;
 export const maxAssetBytes = 25 * 1024 * 1024;
 export const wasmFile = 'haylen.wasm';
 export const compressedWasmFile = wasmFile + '.gz';

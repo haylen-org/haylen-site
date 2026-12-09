@@ -91,9 +91,9 @@ Generate `dist/sitemap.xml` with the four canonical public pages, including `/pl
 
 A catalogue entry has:
 
-- `path`: a unique `apps/<slug>`, `games/<slug>`, `stress/<slug>`, `cpp/<slug>` or `tests` path.
+- `path`: a unique `apps/<slug>`, `games/<slug>`, `cpp/<slug>` or `tests` path.
 - `name`: the upstream app name.
-- `category`: `Games`, `Apps`, `Stress`, `Tests` or `C++`.
+- `category`: `Games`, `Apps`, `Tests` or `C++`.
 - `description`: a short plain-English explanation of the sample.
 - `cover`: a validated lowercase theme key.
 - Optional `image`: a local reviewed PNG, JPG or WebP filename in `assets/samples/`.

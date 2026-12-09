@@ -106,7 +106,7 @@ export async function discoverSamples(engine, catalogueFile = path.join(root, 's
   const samplesDir = path.join(engine, 'samples');
   const metadata = JSON.parse(await readFile(catalogueFile, 'utf8'));
   const discovered = new Map();
-  const categories = { apps: 'Apps', games: 'Games', stress: 'Stress', cpp: 'C++', tests: 'Tests' };
+  const categories = { apps: 'Apps', games: 'Games', cpp: 'C++', tests: 'Tests' };
   for (const entry of await readdir(samplesDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const category = categories[entry.name];

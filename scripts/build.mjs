@@ -43,7 +43,7 @@ function validateSamples(samples) {
   for (const sample of samples) {
     if (!samplePathPattern.test(sample.path) || seen.has(sample.path))
       throw new Error(`Invalid or duplicate sample: ${sample.path}`);
-    if (!['Games', 'Apps', 'Stress', 'Tests', 'C++'].includes(sample.category))
+    if (!['Games', 'Apps', 'Tests', 'C++'].includes(sample.category))
       throw new Error(`Invalid category: ${sample.category}`);
     if (!/^[a-z0-9-]+$/.test(sample.cover)) throw new Error(`Invalid cover: ${sample.cover}`);
     if (
@@ -244,7 +244,6 @@ async function main() {
     all: 'All projects',
     games: 'Games',
     apps: 'Apps',
-    stress: 'Stress',
     tests: 'Tests',
     'c++': 'C++',
   };
