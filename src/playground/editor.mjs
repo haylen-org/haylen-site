@@ -1,1092 +1,501 @@
-import { basicSetup, EditorView } from 'codemirror';
-import { EditorState } from '@codemirror/state';
-import { search } from '@codemirror/search';
-import { StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
-import { tags } from '@lezer/highlight';
-import { lua } from '@codemirror/legacy-modes/mode/lua';
-import { javascript } from '@codemirror/legacy-modes/mode/javascript';
-import { xml } from '@codemirror/legacy-modes/mode/xml';
-import { css } from '@codemirror/legacy-modes/mode/css';
-import { json, jsonParseLinter } from '@codemirror/lang-json';
-import { linter, setDiagnostics } from '@codemirror/lint';
-import { Project, encoder, isText, openDatabase, storage, limits, cleanPath } from './project.mjs';
-import { pack, unpack } from './archive.mjs';
-import { PlayerBridge } from './bridge.mjs';
-import { WorkspaceLayout } from './workspace-layout.mjs';
-import { Notifications } from './notifications.mjs';
-import { SearchPanel } from './search-panel.mjs';
-import { ExampleProjects } from './examples.mjs';
+import { Project, cleanPath } from './project.mjs';
+import { pack } from './archive.mjs';
+import { ActionDialog } from './action-dialog.mjs';
+import { Capabilities } from './capabilities.mjs';
+import { CodeEditor } from './code-editor.mjs';
+import { ConsolePanel } from './console-panel.mjs';
 import { ExamplePicker } from './example-picker.mjs';
-import { ProjectLinkDialog } from './project-link-dialog.mjs';
-import { PreviewViewport } from './preview-viewport.mjs';
+import { ExampleProjects } from './examples.mjs';
+import { FileTree } from './file-tree.mjs';
+import { InspectorPanel } from './inspector-panel.mjs';
+import { Notifications } from './notifications.mjs';
 import { OfflineCache } from './offline-cache.mjs';
+import { PreviewSession } from './preview-session.mjs';
+import { PreviewViewport } from './preview-viewport.mjs';
+import { ProjectImport } from './project-import.mjs';
+import { ProjectLinkDialog } from './project-link-dialog.mjs';
+import { StatsView } from './stats-view.mjs';
+import { WorkspaceLayout } from './workspace-layout.mjs';
+import { WorkspaceStore } from './workspace-store.mjs';
 import './editor.css';
 
 const $ = (selector) => document.querySelector(selector);
-const runtimeAvailable = $('.playground').dataset.runtime === 'available';
-const notices = new Notifications();
-const examples = new ExampleProjects();
-new PreviewViewport();
-const status = (text) => notices.show(text);
-let project = new Project();
-let active = '';
-let selected = '';
-let db;
-let view;
-let assetUrl;
-let saveTimer;
-let hotTimer;
-let saveRevision = 0;
-let savedRevision = 0;
-let saving = Promise.resolve();
-let runtime;
-let runtimeState = 'stopped';
-let runtimeFiles = new Map();
-let booting = false;
-let busy = false;
-let awaitingReload = false;
-let reloadWatch;
-let startupWatch;
-let playGeneration = 0;
-let reloadFromError = false;
-let errorInReload = false;
-let allowLeave = false;
-let focusAfterStart = false;
-const editorStates = new Map();
-const collapsed = new Set();
-const workspace = new WorkspaceLayout(() => remember());
-const bridge = new PlayerBridge(handleRuntime);
 
-function icon(id) {
-  return $(id).content.cloneNode(true);
-}
-
-function log(message, level = 'info', source) {
-  $('.pg-console-welcome')?.remove();
-  const row = document.createElement('p');
-  row.className = 'pg-log ' + level;
-  const time = document.createElement('time');
-  time.textContent = new Date().toLocaleTimeString('en', { hour12: false });
-  row.append(time);
-  if (source && project.files.has(source.path)) {
-    const link = document.createElement('button');
-    link.textContent = message;
-    link.addEventListener('click', () => {
-      openFile(source.path);
-      jumpTo(source.line);
+// The playground page: it opens the saved workspace, joins the parts of the IDE and owns the
+// project that they all show, which every action replaces or changes as one step.
+class Playground {
+  static async start() {
+    const capabilities = await Capabilities.detect({
+      playerAvailable: $('.playground').dataset.runtime === 'available',
     });
-    row.append(link);
-  } else row.append(document.createTextNode(message));
-  $('#console').append(row);
-  while ($('#console').children.length > 200) $('#console').firstElementChild.remove();
-  $('#console-count').textContent = $('#console').children.length;
-  $('#console').scrollTop = $('#console').scrollHeight;
-}
-$('#clear-console').addEventListener('click', () => {
-  $('#console').replaceChildren();
-  $('#console-count').textContent = '0';
-});
-
-function updateProjectName() {
-  try {
-    $('#project-name').textContent = JSON.parse(project.text('haylen.json')).name || 'Untitled project';
-  } catch {
-    $('#project-name').textContent = 'Your project';
+    capabilities.apply();
+    await new Playground(capabilities).open();
   }
-}
-function remember() {
-  saveRevision++;
-  clearTimeout(saveTimer);
-  $('#save-status').textContent = 'Saving…';
-  $('#dirty-mark').hidden = !active;
-  saveTimer = setTimeout(saveNow, 650);
-}
-function saveNow() {
-  clearTimeout(saveTimer);
-  const revision = saveRevision;
-  const snapshot = {
-    files: [...project.files],
-    folders: [...project.folders],
-    active,
-    hotReload: $('#hot-reload').checked,
-    layout: { ...workspace.state },
-    collapsed: [...collapsed],
-  };
-  saving = saving
-    .catch(() => {})
-    .then(async () => {
-      if (!db) throw new Error('Your browser could not save this project. Use Export ZIP to keep a copy.');
-      await storage(db, 'save', snapshot);
-      savedRevision = revision;
-      if (revision === saveRevision) {
-        $('#save-status').textContent = 'Saved on this device';
-        $('#dirty-mark').hidden = true;
-      }
-    })
-    .catch((error) => {
-      $('#save-status').textContent = 'Could not save — export ZIP';
-      status(error.message);
+
+  constructor(capabilities) {
+    this.capabilities = capabilities;
+    this.project = new Project();
+    this.busy = false;
+    this.allowLeave = false;
+    this.notices = new Notifications();
+    this.notify = (text) => this.notices.show(text);
+    this.examples = new ExampleProjects();
+    this.dialog = new ActionDialog(this.notices);
+    new PreviewViewport();
+
+    this.workspace = new WorkspaceLayout(() => this.remember());
+    this.store = new WorkspaceStore({ snapshot: () => this.snapshot(), notify: this.notify });
+    this.tree = new FileTree({ onOpen: (path) => this.code.open(path), onRename: () => this.rename() });
+    this.code = new CodeEditor({
+      workspace: this.workspace,
+      onEdit: (path) => this.edited(path),
+      onChange: () => this.showActive(),
+      notify: this.notify,
     });
-  return saving;
-}
-window.addEventListener('beforeunload', (event) => {
-  if (!allowLeave && savedRevision !== saveRevision) {
-    event.preventDefault();
-    event.returnValue = '';
-  }
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && saveRevision !== savedRevision) saveNow();
-});
-
-const theme = EditorView.theme(
-  {
-    '&': { color: '#c8d7ea', backgroundColor: '#0d131d' },
-    '.cm-content': { caretColor: '#9dafff' },
-    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#162333' },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-      backgroundColor: '#334575 !important',
-    },
-    '.cm-cursor': { borderLeftColor: '#9dafff' },
-    '.cm-panels, .cm-tooltip': { backgroundColor: '#141720', color: '#e2e6f1', borderColor: '#2b3040' },
-  },
-  { dark: true },
-);
-const highlights = syntaxHighlighting(
-  HighlightStyle.define([
-    { tag: tags.keyword, color: '#c4a3ed' },
-    { tag: tags.string, color: '#a8cfb6' },
-    { tag: tags.comment, color: '#6c819b', fontStyle: 'italic' },
-    { tag: tags.number, color: '#e6b986' },
-    { tag: tags.function(tags.variableName), color: '#91baff' },
-    { tag: tags.operator, color: '#c6a8eb' },
-    { tag: tags.propertyName, color: '#91c6e5' },
-    { tag: tags.bool, color: '#dcacdf' },
-  ]),
-);
-function language(path) {
-  path = path.toLowerCase();
-  if (path.endsWith('.lua')) return StreamLanguage.define(lua);
-  if (path.endsWith('.json')) return [json(), linter(jsonParseLinter())];
-  if (/\.(js|ts)$/.test(path)) return StreamLanguage.define(javascript);
-  if (/\.(svg|xml|html)$/.test(path)) return StreamLanguage.define(xml);
-  if (path.endsWith('.css')) return StreamLanguage.define(css);
-  return [];
-}
-function makeState(path) {
-  return EditorState.create({
-    doc: project.text(path),
-    extensions: [
-      basicSetup,
-      search({ createPanel: (view) => new SearchPanel(view), top: true }),
-      theme,
-      highlights,
-      language(path),
-      EditorState.tabSize.of(4),
-      EditorState.changeFilter.of((transaction) => {
-        if (
-          transaction.newDoc.length * 3 <= 1024 * 1024 ||
-          encoder.encode(transaction.newDoc.toString()).length <= 1024 * 1024
-        )
-          return true;
-        status('This file is too large to edit here. Choose a text file smaller than 1 MB.');
-        return false;
-      }),
-      EditorView.contentAttributes.of({ 'aria-label': `Code for ${path}`, spellcheck: 'false' }),
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          try {
-            project.import([[active, encoder.encode(update.state.doc.toString())]]);
-            editorStates.set(active, update.state);
-            remember();
-            queueChanges();
-            if (active === 'haylen.json') updateProjectName();
-            showSize();
-          } catch (error) {
-            status(error.message + ' Export a backup before continuing.');
-          }
-        }
-        if (update.selectionSet || update.docChanged) cursorPosition();
-      }),
-    ],
-  });
-}
-function cursorPosition() {
-  if (!view) return;
-  const head = view.state.selection.main.head;
-  const line = view.state.doc.lineAt(head);
-  $('#cursor-position').textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
-}
-function showSize() {
-  $('#file-size').textContent = ` · ${((project.files.get(active)?.length || 0) / 1024).toFixed(1)} KB`;
-}
-function jumpTo(number = 1) {
-  if (!view || !isText(active)) return;
-  const line = view.state.doc.line(Math.max(1, Math.min(Number(number) || 1, view.state.doc.lines)));
-  view.dispatch({
-    selection: { anchor: line.from },
-    effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
-  });
-  view.focus();
-}
-function closeFile(persist = true) {
-  if (active && view) editorStates.set(active, view.state);
-  view?.destroy();
-  view = undefined;
-  if (assetUrl) URL.revokeObjectURL(assetUrl);
-  assetUrl = undefined;
-  active = '';
-  $('#active-file').textContent = 'No file open';
-  $('#language-label').textContent = '';
-  $('#code-editor').hidden = true;
-  $('#asset-preview').hidden = true;
-  $('#empty-editor').hidden = false;
-  $('#editor-status').hidden = true;
-  $('#close-file').disabled = true;
-  $('#dirty-mark').hidden = true;
-  renderTree();
-  if (persist) remember();
-}
-$('#close-file').addEventListener('click', () => closeFile());
-document.addEventListener('keydown', (event) => {
-  if (!(event.metaKey || event.ctrlKey) || document.querySelector('dialog[open]')) return;
-  if (event.key.toLowerCase() === 'b') {
-    event.preventDefault();
-    workspace.toggle('files');
-  }
-  if (event.key.toLowerCase() === 'w' && active) {
-    event.preventDefault();
-    closeFile();
-  }
-});
-function openFile(path, switchPane = true) {
-  if (!project.files.has(path)) return;
-  if (active && view && !$('#code-editor').hidden) editorStates.set(active, view.state);
-  active = selected = path;
-  $('#empty-editor').hidden = true;
-  $('#editor-status').hidden = false;
-  $('#close-file').disabled = false;
-  $('#active-file').textContent = path;
-  $('#language-label').textContent = path.split('.').pop().toUpperCase();
-  if (assetUrl) {
-    URL.revokeObjectURL(assetUrl);
-    assetUrl = undefined;
-  }
-  const text = isText(path) && project.files.get(path).length <= 1024 * 1024;
-  $('#code-editor').hidden = !text;
-  $('#asset-preview').hidden = text;
-  if (text) {
-    const state = editorStates.get(path) || makeState(path);
-    if (view) view.setState(state);
-    else view = new EditorView({ state, parent: $('#code-editor') });
-    cursorPosition();
-  } else {
-    const preview = $('#asset-preview');
-    preview.replaceChildren();
-    const mime = {
-      svg: 'image/svg+xml',
-      png: 'image/png',
-      jpg: 'image/jpeg',
-      jpeg: 'image/jpeg',
-      gif: 'image/gif',
-      webp: 'image/webp',
-    }[path.split('.').pop().toLowerCase()];
-    assetUrl = URL.createObjectURL(
-      new Blob([project.files.get(path)], { type: mime || 'application/octet-stream' }),
+    this.console = new ConsolePanel({
+      hasFile: (path) => this.project.files.has(path),
+      reveal: (path, line) => this.code.reveal(path, line),
+      run: (line) => this.preview.bridge.request('console', { line }),
+    });
+    this.inspector = new InspectorPanel({
+      inspect: (path) => this.preview.bridge.request('inspect', { path }),
+    });
+    this.preview = new PreviewSession({
+      capabilities,
+      workspace: this.workspace,
+      consolePanel: this.console,
+      inspector: this.inspector,
+      stats: new StatsView(),
+      editor: this.code,
+      notify: this.notify,
+      onEscape: () => this.collapsePreview(),
+      save: () => this.store.save(),
+    });
+    this.importer = new ProjectImport((items) => this.importFiles(items), this.notify);
+    this.examplePicker = new ExamplePicker(
+      this.examples,
+      (example) => this.chooseExample(example),
+      capabilities,
     );
-    if (mime) {
-      const image = document.createElement('img');
-      image.src = assetUrl;
-      image.alt = path;
-      preview.append(image);
-    }
-    const label = document.createElement('p');
-    label.textContent = isText(path) ? 'This file is too large to edit here (1 MB limit).' : path;
-    preview.append(label);
-    const download = document.createElement('a');
-    download.href = assetUrl;
-    download.download = path.split('/').pop();
-    download.className = 'pg-button';
-    download.textContent = 'Download file';
-    preview.append(download);
+    this.projectLink = new ProjectLinkDialog((next) => this.openLinkedProject(next));
+    this.offline = new OfflineCache({ notify: this.notify, beforeUpdate: () => this.beforeUpdate() });
+    this.listen();
+    this.showBuildTime();
   }
-  showSize();
-  renderTree();
-  if (switchPane) workspace.show('code');
-}
-function renderTree() {
-  const tree = $('#file-tree');
-  const focused = tree.contains(document.activeElement) ? document.activeElement?.dataset.path : null;
-  tree.replaceChildren();
-  function branch(parent, target, depth) {
-    const entries = [...project.folders]
-      .map((path) => [path, true])
-      .concat([...project.files.keys()].map((path) => [path, false]))
-      .filter(([path]) => path.split('/').slice(0, -1).join('/') === parent)
-      .sort(([a, da], [b, db]) => Number(db) - Number(da) || a.localeCompare(b));
-    for (const [path, folder] of entries) {
-      const wrapper = document.createElement('div');
-      wrapper.setAttribute('role', 'none');
-      const button = document.createElement('button');
-      button.className = 'pg-tree-row';
-      button.dataset.path = path;
-      button.setAttribute('role', 'treeitem');
-      button.setAttribute('aria-level', depth + 1);
-      button.setAttribute('aria-selected', String(path === selected));
-      button.style.paddingLeft = `${6 + depth * 13}px`;
-      if (folder) {
-        button.append(icon('#chevron-icon'));
-        button.setAttribute('aria-expanded', String(!collapsed.has(path)));
-      } else button.style.paddingLeft = `${23 + depth * 13}px`;
-      button.append(icon(folder ? '#folder-icon' : '#file-icon'));
-      const name = document.createElement('span');
-      name.textContent = path.split('/').pop();
-      button.append(name);
-      button.title = path;
-      button.addEventListener('click', () => {
-        selected = path;
-        if (folder) {
-          if (collapsed.has(path)) collapsed.delete(path);
-          else collapsed.add(path);
-          renderTree();
-          tree.querySelectorAll('button').forEach((b) => {
-            if (b.dataset.path === path) b.focus();
-          });
-        } else openFile(path);
-      });
-      wrapper.append(button);
-      target.append(wrapper);
-      if (folder) {
-        const group = document.createElement('div');
-        group.setAttribute('role', 'group');
-        group.hidden = collapsed.has(path);
-        wrapper.append(group);
-        branch(path, group, depth + 1);
-      }
-    }
-  }
-  branch('', tree, 0);
-  const buttons = [...tree.querySelectorAll('button')].filter((button) => !button.closest('[hidden]'));
-  for (const button of buttons) button.tabIndex = button.dataset.path === (focused || selected) ? 0 : -1;
-  if (!buttons.some((button) => button.tabIndex === 0) && buttons[0]) buttons[0].tabIndex = 0;
-  if (focused) buttons.find((button) => button.dataset.path === focused)?.focus();
-  $('#rename-item').disabled = $('#delete-item').disabled = !project.has(selected);
-}
-$('#file-tree').addEventListener('keydown', (event) => {
-  const buttons = [...$('#file-tree').querySelectorAll('button')].filter((b) => !b.closest('[hidden]'));
-  const index = buttons.indexOf(document.activeElement);
-  if (index < 0) return;
-  let next;
-  if (event.key === 'ArrowDown') next = buttons[Math.min(index + 1, buttons.length - 1)];
-  if (event.key === 'ArrowUp') next = buttons[Math.max(0, index - 1)];
-  if (event.key === 'Home') next = buttons[0];
-  if (event.key === 'End') next = buttons.at(-1);
-  if (next) {
-    event.preventDefault();
-    buttons[index].tabIndex = -1;
-    next.tabIndex = 0;
-    next.focus();
-  }
-  if (event.key === 'ArrowRight' && document.activeElement.getAttribute('aria-expanded') === 'false') {
-    event.preventDefault();
-    document.activeElement.click();
-  }
-  if (event.key === 'ArrowLeft') {
-    if (document.activeElement.getAttribute('aria-expanded') === 'true') document.activeElement.click();
-    else {
-      const parent = document.activeElement.dataset.path.split('/').slice(0, -1).join('/');
-      buttons.find((b) => b.dataset.path === parent)?.focus();
-    }
-    event.preventDefault();
-  }
-  if (event.key === 'F2') {
-    event.preventDefault();
-    rename();
-  }
-});
 
-let dialogResolve;
-let dialogValidate;
-function ask(title, description, value, submit = 'Save', validate) {
-  if (dialogResolve) return Promise.resolve(null);
-  notices.clear();
-  dialogValidate = validate;
-  $('#path-input').removeAttribute('aria-invalid');
-  $('#dialog-title').textContent = title;
-  $('#dialog-description').textContent = description;
-  $('#path-input').hidden = $('#path-label').hidden = value === null;
-  $('#path-input').required = value !== null;
-  $('#path-input').value = value || '';
-  $('#dialog-submit').textContent = submit;
-  $('#dialog-error').textContent = '';
-  $('#action-dialog').showModal();
-  if (value !== null) {
-    $('#path-input').focus();
-    $('#path-input').select();
+  listen() {
+    $('#new-file').addEventListener('click', () => this.addItem(false));
+    $('#new-folder').addEventListener('click', () => this.addItem(true));
+    $('#rename-item').addEventListener('click', () => this.rename());
+    $('#delete-item').addEventListener('click', () => this.deleteItem());
+    $('#back-home').addEventListener('click', (event) => this.leave(event));
+    $('#expand-preview').addEventListener('click', () =>
+      this.expandPreview(!$('.pg-output').classList.contains('is-expanded')),
+    );
+    $('#hot-reload').addEventListener('change', () => this.remember());
+    $('#reset-button').addEventListener('click', () => {
+      if (!this.busy) this.examplePicker.open();
+    });
+    $('#export-button').addEventListener('click', () => this.exportProject());
+    $('#help-button').addEventListener('click', () => $('#help-dialog').showModal());
+    $('#close-help').addEventListener('click', () => $('#help-dialog').close());
+    $('#import-button').addEventListener('click', () => $('#import-dialog').showModal());
+    $('#close-import').addEventListener('click', () => $('#import-dialog').close());
+    $('#choose-files').addEventListener('click', () => {
+      $('#import-dialog').close();
+      $('#file-import').click();
+    });
+    $('#choose-folder').addEventListener('click', () => {
+      $('#import-dialog').close();
+      $('#folder-import').click();
+    });
+    $('#choose-url').addEventListener('click', () => this.projectLink.open(false));
+    $('#choose-camera').addEventListener('click', () => this.projectLink.open(true));
+    for (const tab of document.querySelectorAll('[data-panel-tab]'))
+      tab.addEventListener('click', () => this.showPanel(tab.dataset.panelTab));
+    document.addEventListener('keydown', (event) => this.shortcut(event));
+    window.addEventListener('beforeunload', (event) => {
+      if (this.allowLeave || this.store.isSaved()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
   }
-  return new Promise((resolve) => {
-    dialogResolve = resolve;
-  });
-}
-function finishDialog(value) {
-  const resolve = dialogResolve;
-  dialogResolve = undefined;
-  $('#action-dialog').close();
-  resolve?.(value);
-}
-$('#action-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const value = $('#path-input').hidden ? true : $('#path-input').value;
-  try {
-    dialogValidate?.(value);
-    finishDialog(value);
-  } catch (error) {
-    $('#dialog-error').textContent = error.message;
-    $('#path-input').setAttribute('aria-invalid', 'true');
-    $('#path-input').focus();
+
+  snapshot() {
+    return {
+      files: [...this.project.files],
+      folders: [...this.project.folders],
+      active: this.code.active,
+      hotReload: $('#hot-reload').checked,
+      layout: { ...this.workspace.state },
+      collapsed: [...this.tree.collapsed],
+    };
   }
-});
-$('#dialog-cancel').addEventListener('click', () => finishDialog(null));
-$('#action-dialog').addEventListener('close', () => {
-  if ($('#action-dialog').open) return;
-  const resolve = dialogResolve;
-  dialogResolve = undefined;
-  dialogValidate = undefined;
-  $('#action-dialog').returnValue = '';
-  resolve?.(null);
-});
-$('#path-input').addEventListener('input', () => {
-  $('#dialog-error').textContent = '';
-  $('#path-input').removeAttribute('aria-invalid');
-});
-const selectedFolder = () =>
-  project.folders.has(selected) ? selected : selected.split('/').slice(0, -1).join('/');
-$('#back-home').addEventListener('click', async (event) => {
-  event.preventDefault();
-  await saveNow();
-  const description =
-    savedRevision === saveRevision
-      ? 'Your project is saved in this browser. Leave the editor and return to the Haylen home page?'
-      : 'The latest changes could not be saved. Export a ZIP to keep your work before leaving.';
-  if (!(await ask('Leave the playground?', description, null, 'Back to Home'))) return;
-  allowLeave = true;
-  location.assign($('#back-home').href);
-});
-async function addItem(folder) {
-  const base = selectedFolder();
-  const name = await ask(
-    folder ? 'New folder' : 'New file',
-    'Enter a name. To put it in a folder, use a name such as source/player.lua.',
-    (base ? base + '/' : '') + (folder ? 'new-folder' : 'untitled.lua'),
-    'Save',
-    (value) => project.fork().add(value, folder),
-  );
-  if (!name) return;
-  try {
-    const path = cleanPath(name);
-    project.add(path, folder);
-    selected = path;
-    if (folder) renderTree();
-    else openFile(path);
-    status('');
-    remember();
-    queueChanges();
-  } catch (error) {
-    status(error.message);
+
+  remember() {
+    this.store.remember(Boolean(this.code.active));
   }
-}
-async function rename() {
-  const from = selected;
-  if (!project.has(from)) return;
-  const requested = await ask(
-    'Rename or move',
-    'Change the name or folder. If your code uses the old name, update it there too.',
-    from,
-    'Save',
-    (value) => {
-      if (value !== from) project.fork().move(from, value);
-    },
-  );
-  if (!requested || requested === from) return;
-  try {
-    const to = cleanPath(requested);
-    project.move(from, to);
-    editorStates.clear();
-    const oldActive = active;
-    active = '';
-    selected = to;
-    const next =
-      oldActive === from || oldActive.startsWith(from + '/') ? to + oldActive.slice(from.length) : oldActive;
-    if (project.files.has(next)) openFile(next, false);
-    else renderTree();
-    remember();
-    queueChanges();
-  } catch (error) {
-    status(error.message);
+
+  edited(path) {
+    if (path === 'haylen.json') this.showProjectName();
+    this.remember();
+    this.preview.queueChanges();
   }
-}
-$('#new-file').addEventListener('click', () => addItem(false));
-$('#new-folder').addEventListener('click', () => addItem(true));
-$('#rename-item').addEventListener('click', rename);
-$('#delete-item').addEventListener('click', async () => {
-  const path = selected;
-  if (
-    !project.has(path) ||
-    !(await ask(
+
+  // The project changed as a whole: files moved, left or arrived.
+  changed() {
+    this.code.forget();
+    this.showProjectName();
+    this.remember();
+    this.preview.queueChanges();
+  }
+
+  showActive() {
+    this.tree.active = this.code.active;
+    if (this.code.active) this.tree.selected = this.code.active;
+    this.tree.render();
+    this.remember();
+  }
+
+  use(project) {
+    this.project = project;
+    this.tree.use(project);
+    this.code.use(project);
+    this.preview.use(project);
+  }
+
+  showProjectName() {
+    try {
+      $('#project-name').textContent =
+        JSON.parse(this.project.text('haylen.json')).name || 'Untitled project';
+    } catch {
+      $('#project-name').textContent = 'Your project';
+    }
+  }
+
+  setBusy(value) {
+    this.busy = value;
+    for (const id of ['#import-button', '#export-button', '#reset-button']) $(id).disabled = value;
+    this.preview.setBusy(value);
+  }
+
+  showPanel(name) {
+    for (const tab of document.querySelectorAll('[data-panel-tab]')) {
+      const selected = tab.dataset.panelTab === name;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      $(`#${tab.getAttribute('aria-controls')}`).hidden = !selected;
+    }
+    $('#clear-console').hidden = name !== 'console';
+    if (name === 'inspector') this.inspector.refresh();
+  }
+
+  shortcut(event) {
+    if (event.key === 'Escape') {
+      this.collapsePreview();
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey) || $('dialog[open]')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'b') {
+      event.preventDefault();
+      this.workspace.toggle('files');
+    }
+    if (key === 'w' && this.code.active) {
+      event.preventDefault();
+      this.code.close();
+    }
+  }
+
+  collapsePreview() {
+    if ($('.pg-output').classList.contains('is-expanded') && !$('dialog[open]')) this.expandPreview(false);
+  }
+
+  expandPreview(expanded) {
+    const panel = $('.pg-output');
+    panel.classList.toggle('is-expanded', expanded);
+    panel.setAttribute('role', expanded ? 'dialog' : 'region');
+    if (expanded) panel.setAttribute('aria-modal', 'true');
+    else panel.removeAttribute('aria-modal');
+
+    const button = $('#expand-preview');
+    button.setAttribute('aria-label', expanded ? 'Restore editor layout' : 'Expand preview');
+    button.title = button.getAttribute('aria-label');
+    button.setAttribute('aria-pressed', String(expanded));
+    for (const selector of ['.pg-heading', '.pg-toolbar', '.pg-activity', '.pg-files', '.pg-code'])
+      $(selector).inert = expanded;
+    this.workspace.render();
+    button.focus();
+  }
+
+  async addItem(folder) {
+    const base = this.tree.selectedFolder();
+    const name = await this.dialog.ask(
+      folder ? 'New folder' : 'New file',
+      'Enter a name. To put it in a folder, use a name such as source/player.lua.',
+      (base ? base + '/' : '') + (folder ? 'new-folder' : 'untitled.lua'),
+      'Save',
+      (value) => this.project.fork().add(value, folder),
+    );
+    if (!name) return;
+    try {
+      const path = cleanPath(name);
+      this.project.add(path, folder);
+      this.tree.selected = path;
+      if (folder) this.tree.render();
+      else this.code.open(path);
+      this.changed();
+    } catch (error) {
+      this.notify(error.message);
+    }
+  }
+
+  async rename() {
+    const from = this.tree.selected;
+    if (!this.project.has(from)) return;
+    const requested = await this.dialog.ask(
+      'Rename or move',
+      'Change the name or folder. If your code uses the old name, update it there too.',
+      from,
+      'Save',
+      (value) => {
+        if (value !== from) this.project.fork().move(from, value);
+      },
+    );
+    if (!requested || requested === from) return;
+    try {
+      const to = cleanPath(requested);
+      const active = this.code.active;
+      this.project.move(from, to);
+      this.code.forget();
+      this.tree.selected = to;
+      const next = active === from || active.startsWith(from + '/') ? to + active.slice(from.length) : active;
+      if (this.project.files.has(next)) this.code.open(next, false);
+      else this.code.close();
+      this.changed();
+    } catch (error) {
+      this.notify(error.message);
+    }
+  }
+
+  async deleteItem() {
+    const path = this.tree.selected;
+    if (!this.project.has(path)) return;
+    const inside = this.project.folders.has(path) ? ' and everything inside it' : '';
+    const confirmed = await this.dialog.ask(
       'Delete this item?',
-      `${path}${project.folders.has(path) ? ' and everything inside it' : ''} will be removed. Export a ZIP first if you need a backup.`,
+      `${path}${inside} will be removed. Export a ZIP first if you need a backup.`,
       null,
       'Delete',
-    ))
-  )
-    return;
-  project.remove(path);
-  editorStates.clear();
-  selected = '';
-  const next = project.files.has(active) ? active : null;
-  active = '';
-  if (next) openFile(next, false);
-  else closeFile(false);
-  remember();
-  queueChanges();
-});
-
-function setBusy(value) {
-  busy = value;
-  $('#import-button').disabled = value;
-  $('#export-button').disabled = value;
-  $('#reset-button').disabled = value;
-  setRuntimeState(runtimeState);
-}
-
-function setRuntimeState(state) {
-  runtimeState = state;
-  $('#runtime-state').textContent = {
-    stopped: 'Stopped',
-    loading: 'Starting…',
-    running: 'Running',
-    paused: 'Paused',
-    error: 'Check your code',
-    fatal: 'Restart needed',
-  }[state];
-  $('#play').disabled = !runtimeAvailable || state === 'loading' || busy;
-  $('#pause').disabled = !['running', 'paused'].includes(state);
-  $('#pause span').textContent = state === 'paused' ? 'Resume' : 'Pause';
-  $('#stop').disabled = !['loading', 'running', 'paused', 'error'].includes(state);
-}
-const post = (type, detail = {}) => bridge.post(type, detail);
-function expandPreview(expanded) {
-  const panel = $('.pg-output');
-  panel.classList.toggle('is-expanded', expanded);
-  panel.setAttribute('role', expanded ? 'dialog' : 'region');
-  if (expanded) panel.setAttribute('aria-modal', 'true');
-  else panel.removeAttribute('aria-modal');
-  const button = $('#expand-preview');
-  button.setAttribute('aria-label', expanded ? 'Restore editor layout' : 'Expand preview');
-  button.title = button.getAttribute('aria-label');
-  button.setAttribute('aria-pressed', String(expanded));
-  for (const selector of ['.pg-heading', '.pg-toolbar', '.pg-activity', '.pg-files', '.pg-code'])
-    $(selector).inert = expanded;
-  workspace.render();
-  button.focus();
-}
-$('#expand-preview').addEventListener('click', () =>
-  expandPreview(!$('.pg-output').classList.contains('is-expanded')),
-);
-document.addEventListener('keydown', (event) => {
-  if (
-    event.key === 'Escape' &&
-    $('.pg-output').classList.contains('is-expanded') &&
-    !document.querySelector('dialog[open]')
-  )
-    expandPreview(false);
-});
-function validateProject() {
-  if (!project.files.has('haylen.json') && project.files.has('app.json'))
-    throw new Error(
-      'Haylen now reads the project settings from haylen.json. Rename app.json to haylen.json, then press Play.',
     );
-  if (!project.files.has('haylen.json') || !project.files.has('source/main.lua'))
-    throw new Error(
-      'Check your project files: place haylen.json at the top level and main.lua inside the source folder.',
-    );
-  JSON.parse(project.text('haylen.json'));
-}
-async function play(fresh = false) {
-  if (!runtimeAvailable || booting || busy) return;
-  if (runtimeState === 'paused' && !fresh) {
-    post('resume');
-    return;
+    if (!confirmed) return;
+    this.project.remove(path);
+    this.code.forget();
+    this.tree.selected = '';
+    if (this.project.files.has(this.code.active)) this.code.open(this.code.active, false);
+    else this.code.close();
+    this.changed();
   }
-  const generation = ++playGeneration;
-  focusAfterStart = !$('#code-editor').contains(document.activeElement);
-  try {
-    validateProject();
-    status('');
-    booting = true;
-    bridge.destroy();
-    runtime = undefined;
-    setRuntimeState('loading');
-    await saveNow();
-    if (generation !== playGeneration) return;
-    clearTimeout(hotTimer);
-    awaitingReload = false;
-    clearTimeout(reloadWatch);
-    runtimeFiles = new Map(project.files);
-    const bytes = await pack(project);
-    if (generation !== playGeneration) return;
-    if (matchMedia('(max-width: 1100px)').matches && focusAfterStart) workspace.show('preview');
-    runtime = bridge.start(bytes, $('#preview-screen'));
-    if (focusAfterStart) runtime.focus();
-    $('#preview-cover').hidden = true;
-    clearTimeout(startupWatch);
-    startupWatch = setTimeout(() => {
-      booting = false;
-      setRuntimeState('fatal');
-      log('The project did not start. Use Play to restart the preview.', 'error');
-    }, 30000);
-  } catch (error) {
-    booting = false;
-    setRuntimeState('fatal');
-    log(error.message, 'error');
-  }
-}
-function queueChanges() {
-  clearTimeout(hotTimer);
-  if (!$('#hot-reload').checked || !runtime || !['running', 'paused', 'error'].includes(runtimeState)) return;
-  hotTimer = setTimeout(applyChanges, 700);
-}
-function applyChanges() {
-  if (!runtime || !$('#hot-reload').checked || !['running', 'paused', 'error'].includes(runtimeState)) return;
-  if (awaitingReload) {
-    queueChanges();
-    return;
-  }
-  const files = [...project.files].filter(([path, bytes]) => runtimeFiles.get(path) !== bytes);
-  const removed = [...runtimeFiles.keys()].filter((path) => !project.files.has(path));
-  if (!files.length && !removed.length) return;
-  // These changes require a fresh app. Recreate the host as well, avoiding stale
-  // audio/context work from a previous app in the WebKit player.
-  if (
-    files.some(
-      ([path]) => path === 'haylen.json' || path === 'source/main.lua' || /\.(ttf|otf|ttc)$/.test(path),
-    ) ||
-    removed.some((path) => path === 'haylen.json' || path.endsWith('.lua'))
-  ) {
-    play(true);
-    return;
-  }
-  awaitingReload = true;
-  reloadFromError = runtimeState === 'error';
-  errorInReload = false;
-  runtimeFiles = new Map(project.files);
-  post('changes', { files, removed });
-  reloadWatch = setTimeout(() => {
-    awaitingReload = false;
-    log('Your changes have not appeared yet. Press Play to restart the preview.', 'warning');
-  }, 6000);
-}
-function handleRuntime({ type, detail }) {
-  if (type === 'escape' && $('.pg-output').classList.contains('is-expanded')) expandPreview(false);
-  if (type === 'started') {
-    clearTimeout(startupWatch);
-    booting = false;
-    if (['error', 'fatal'].includes(runtimeState)) return;
-    setRuntimeState('running');
-    log(`Running ${detail.name || 'your project'}.`, 'success');
-    queueChanges();
-  }
-  if (type === 'stopped') {
-    clearTimeout(startupWatch);
-    booting = false;
-    setRuntimeState('stopped');
-    bridge.destroy();
-    runtime = undefined;
-    $('#preview-cover').hidden = false;
-  }
-  if (type === 'paused') setRuntimeState('paused');
-  if (type === 'resumed') setRuntimeState('running');
-  if (type === 'log') log(detail.line, detail.level);
-  if (type === 'stats')
-    $('#render-stats').textContent = `${Math.round(detail.fps)} FPS · ${detail.drawCalls} draws`;
-  if (type === 'error' || type === 'fatal') {
-    if (awaitingReload) errorInReload = true;
-    clearTimeout(startupWatch);
-    booting = false;
-    awaitingReload = false;
-    clearTimeout(reloadWatch);
-    setRuntimeState(type === 'fatal' ? 'fatal' : 'error');
-    const path = String(detail.file || '')
-      .replace(/^@/, '')
-      .replace(/^\/?app\//, '');
-    log(detail.message || 'The project reported an error.', 'error', { path, line: detail.line });
-    if (detail.traceback) log(detail.traceback, 'error');
-    if (path === active && view && isText(active)) {
-      const line = view.state.doc.line(Math.max(1, Math.min(Number(detail.line) || 1, view.state.doc.lines)));
-      view.dispatch(
-        setDiagnostics(view.state, [
-          { from: line.from, to: line.to, severity: 'error', message: detail.message },
-        ]),
-      );
-    }
-  }
-  if (type === 'reloaded') {
-    awaitingReload = false;
-    clearTimeout(reloadWatch);
-    // A rejected file already reported its error, with the file and the line to fix.
-    if (detail.restarted) log('Restarting the preview to apply your changes.', 'success');
-    else if (!detail.rejected?.length) log('Changes applied to the preview.', 'success');
-    if (!detail.restarted && runtimeState === 'error' && detail.resumed) setRuntimeState('running');
-    // Returning to the last successful module bytes can produce an empty report
-    // while the upstream player still holds its old error. A fresh Run recovers.
-    if (
-      reloadFromError &&
-      !errorInReload &&
-      runtimeState === 'error' &&
-      !detail.restarted &&
-      !detail.resumed &&
-      !detail.modules?.length &&
-      !detail.restored?.length &&
-      !detail.assets?.length
-    ) {
-      reloadFromError = false;
-      log('Restarting the project after restoring the last working code.', 'info');
-      play();
-    }
-    if (view) view.dispatch(setDiagnostics(view.state, []));
-    queueChanges();
-  }
-}
-$('#play').addEventListener('click', () => play());
-$('#preview-play').addEventListener('click', () => play());
-$('#pause').addEventListener('click', () => post(runtimeState === 'paused' ? 'resume' : 'pause'));
-$('#stop').addEventListener('click', () => {
-  clearTimeout(hotTimer);
-  clearTimeout(startupWatch);
-  playGeneration++;
-  bridge.destroy();
-  runtime = undefined;
-  booting = false;
-  setRuntimeState('stopped');
-  $('#preview-cover').hidden = false;
-});
-$('#restart-preview').addEventListener('click', () => play(true));
-$('#hot-reload').addEventListener('change', () => {
-  remember();
-  queueChanges();
-});
 
-function replaceProject(next, path = 'source/main.lua') {
-  playGeneration++;
-  bridge.destroy();
-  runtime = undefined;
-  booting = false;
-  awaitingReload = false;
-  clearTimeout(reloadWatch);
-  clearTimeout(hotTimer);
-  clearTimeout(startupWatch);
-  project = next;
-  active = '';
-  selected = '';
-  editorStates.clear();
-  collapsed.clear();
-  for (const folder of project.folders) {
-    if (folder.includes('/')) collapsed.add(folder);
+  async leave(event) {
+    event.preventDefault();
+    await this.store.save();
+    const description = this.store.isSaved()
+      ? 'Your project is saved in this browser. Leave the editor and return to the Haylen home page?'
+      : 'The latest changes could not be saved. Export a ZIP to keep your work before leaving.';
+    if (!(await this.dialog.ask('Leave the playground?', description, null, 'Back to Home'))) return;
+    await this.preview.end();
+    this.allowLeave = true;
+    location.assign($('#back-home').href);
   }
-  setRuntimeState('stopped');
-  $('#preview-cover').hidden = false;
-  updateProjectName();
-  openFile(project.files.has(path) ? path : project.files.keys().next().value, false);
-  remember();
-}
-async function chooseExample(example) {
-  if (
-    !(await ask(
+
+  // Replaces the whole project, ending the preview of the project it replaces first.
+  async replaceProject(next, path = 'source/main.lua') {
+    await this.preview.stop();
+    this.use(next);
+    this.tree.selected = '';
+    this.tree.collapsed.clear();
+    for (const folder of next.folders) if (folder.includes('/')) this.tree.collapsed.add(folder);
+    this.code.forget();
+    this.code.close();
+    this.showProjectName();
+    this.code.open(next.files.has(path) ? path : next.files.keys().next().value, false);
+    this.remember();
+  }
+
+  async chooseExample(example) {
+    const confirmed = await this.dialog.ask(
       `Load ${example.name}?`,
       'This replaces all your current files. Use Export ZIP first to keep a copy.',
       null,
       'Load example',
-    ))
-  )
-    return;
-  setBusy(true);
-  try {
-    const next = await examples.load(example.path);
-    replaceProject(next);
-    await saveNow();
-    status(`${example.name} loaded.`);
-  } catch (error) {
-    status(error.message);
-  } finally {
-    setBusy(false);
+    );
+    if (!confirmed) return;
+    this.setBusy(true);
+    try {
+      await this.replaceProject(await this.examples.load(example.path));
+      await this.store.save();
+      this.notify(`${example.name} loaded.`);
+    } catch (error) {
+      this.notify(error.message);
+    } finally {
+      this.setBusy(false);
+    }
   }
-}
 
-const examplePicker = new ExamplePicker(examples, chooseExample);
-$('#reset-button').addEventListener('click', () => {
-  if (!busy) examplePicker.open();
-});
-$('#export-button').addEventListener('click', async () => {
-  if (busy) return;
-  setBusy(true);
-  $('#export-button').disabled = true;
-  try {
-    await saveNow();
-    const bytes = await pack(project);
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download =
-      ($('#project-name')
+  async exportProject() {
+    if (this.busy) return;
+    this.setBusy(true);
+    try {
+      await this.store.save();
+      const bytes = await pack(this.project);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+      const anchor = document.createElement('a');
+      const name = $('#project-name')
         .textContent.toLowerCase()
-        .replace(/[^a-z0-9-]/g, '-') || 'haylen-project') + '.zip';
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    status('Project downloaded. Keep the ZIP as a backup.');
-  } catch (error) {
-    status(error.message);
-  } finally {
-    setBusy(false);
-    $('#export-button').disabled = false;
+        .replace(/[^a-z0-9-]/g, '-');
+      anchor.href = url;
+      anchor.download = (name || 'haylen-project') + '.zip';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      this.notify('Project downloaded. Keep the ZIP as a backup.');
+    } catch (error) {
+      this.notify(error.message);
+    } finally {
+      this.setBusy(false);
+    }
   }
-});
-$('#help-button').addEventListener('click', () => $('#help-dialog').showModal());
-$('#close-help').addEventListener('click', () => $('#help-dialog').close());
-$('#import-button').addEventListener('click', () => $('#import-dialog').showModal());
-$('#close-import').addEventListener('click', () => $('#import-dialog').close());
-$('#choose-files').addEventListener('click', () => {
-  $('#import-dialog').close();
-  $('#file-import').click();
-});
-$('#choose-folder').addEventListener('click', () => {
-  $('#import-dialog').close();
-  $('#folder-import').click();
-});
 
-async function openZipProject(next) {
-  const confirmed = await ask(
-    'Open this project?',
-    'This ZIP will replace the current project. Export a backup first if you want to keep your work.',
-    null,
-    'Open project',
-  );
-  if (!confirmed) return;
-
-  replaceProject(next);
-  await saveNow();
-  log('Project opened.', 'success');
-}
-
-const projectLink = new ProjectLinkDialog(async (next) => {
-  $('#import-dialog').close();
-  setBusy(true);
-  try {
-    await openZipProject(next);
-  } catch (error) {
-    status(error.message);
-    log(error.message, 'error');
-  } finally {
-    setBusy(false);
+  async openZipProject(next) {
+    const confirmed = await this.dialog.ask(
+      'Open this project?',
+      'This ZIP will replace the current project. Export a backup first if you want to keep your work.',
+      null,
+      'Open project',
+    );
+    if (!confirmed) return;
+    await this.replaceProject(next);
+    await this.store.save();
+    this.console.log('Project opened.', 'success');
   }
-});
-$('#choose-url').addEventListener('click', () => projectLink.open(false));
-$('#choose-camera').addEventListener('click', () => projectLink.open(true));
 
-async function importFiles(items) {
-  if (busy || !items.length) return;
-  setBusy(true);
-  try {
-    if (items.length === 1 && !items[0].folder && /\.zip$/i.test(items[0].path)) {
-      if (items[0].file.size > limits.bytes)
-        throw new Error('This ZIP is too large. Choose one smaller than 64 MB.');
-      const next = await unpack(new Uint8Array(await items[0].file.arrayBuffer()));
-      await openZipProject(next);
-    } else {
-      const base = selectedFolder();
-      let total = 0;
-      if (items.length > limits.files) throw new Error('Choose up to 1,000 files and folders at a time.');
-      for (const { path, file, folder } of items) {
-        cleanPath((base ? base + '/' : '') + path);
-        if (folder) continue;
-        if (file.size > limits.fileBytes || (total += file.size) > limits.bytes)
-          throw new Error(
-            `Could not add ${path}. Each file can be up to 16 MB, and the whole project up to 64 MB.`,
-          );
+  async openLinkedProject(next) {
+    $('#import-dialog').close();
+    this.setBusy(true);
+    try {
+      await this.openZipProject(next);
+    } catch (error) {
+      this.notify(error.message);
+      this.console.log(error.message, 'error');
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async importFiles(items) {
+    if (this.busy || !items.length) return;
+    this.setBusy(true);
+    try {
+      if (ProjectImport.isZip(items)) {
+        await this.openZipProject(await ProjectImport.readZip(items[0]));
+        return;
       }
-      const entries = await Promise.all(
-        items
-          .filter((item) => !item.folder)
-          .map(async ({ path, file }) => [
-            cleanPath((base ? base + '/' : '') + path),
-            new Uint8Array(await file.arrayBuffer()),
-          ]),
-      );
-      const folders = items
-        .filter((item) => item.folder)
-        .map(({ path }) => cleanPath((base ? base + '/' : '') + path));
-      const next = project.fork();
-      next.import(entries, folders);
-      const overwrite = entries.filter(([path]) => project.files.has(path));
-      if (
-        overwrite.length &&
-        !(await ask(
+
+      const base = this.tree.selectedFolder();
+      const { next, entries, replaced } = await ProjectImport.read(items, this.project, base);
+      const where = base || 'the main folder';
+      if (replaced.length) {
+        const confirmed = await this.dialog.ask(
           'Replace existing files?',
-          `${overwrite.length} files already exist in ${base || 'the main folder'}. Their contents will be replaced.`,
+          `${replaced.length} files already exist in ${where}. Their contents will be replaced.`,
           null,
           'Replace files',
-        ))
-      )
-        return;
-      const previous = active;
-      project = next;
-      editorStates.clear();
-      active = '';
-      if (entries.length) openFile(entries[0][0]);
-      else if (project.files.has(previous)) openFile(previous, false);
-      else renderTree();
-      updateProjectName();
-      remember();
-      queueChanges();
-      log(`Imported ${entries.length} files into ${base || 'the main folder'}.`, 'success');
-      status('Files added to your project.');
-    }
-  } catch (error) {
-    status(error.message);
-    log(error.message, 'error');
-  } finally {
-    setBusy(false);
-  }
-}
-for (const id of ['#file-import', '#folder-import'])
-  $(id).addEventListener('change', async (event) => {
-    const files = [...event.target.files];
-    await importFiles(files.map((file) => ({ path: file.webkitRelativePath || file.name, file })));
-    event.target.value = '';
-  });
-async function readEntry(entry, prefix = '') {
-  cleanPath(prefix + entry.name);
-  if (entry.isFile)
-    return [
-      {
-        path: prefix + entry.name,
-        file: await new Promise((resolve, reject) => entry.file(resolve, reject)),
-      },
-    ];
-  const reader = entry.createReader();
-  const children = [];
-  let batch;
-  do {
-    batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-    children.push(...batch);
-    if (children.length > limits.files) throw new Error('Choose up to 1,000 files and folders at a time.');
-  } while (batch.length);
-  const result = [{ path: prefix + entry.name, folder: true }];
-  for (const child of children) {
-    result.push(...(await readEntry(child, prefix + entry.name + '/')));
-    if (result.length > limits.files) throw new Error('Choose up to 1,000 files and folders at a time.');
-  }
-  return result;
-}
-const filesPane = $('.pg-files');
-let dragDepth = 0;
-filesPane.addEventListener('dragenter', (event) => {
-  if (event.dataTransfer.types.includes('Files')) {
-    event.preventDefault();
-    dragDepth++;
-    filesPane.classList.add('is-dragging');
-  }
-});
-filesPane.addEventListener('dragover', (event) => {
-  if (event.dataTransfer.types.includes('Files')) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-  }
-});
-filesPane.addEventListener('dragleave', () => {
-  if (--dragDepth <= 0) filesPane.classList.remove('is-dragging');
-});
-filesPane.addEventListener('drop', async (event) => {
-  event.preventDefault();
-  dragDepth = 0;
-  filesPane.classList.remove('is-dragging');
-  // Capture browser-owned entry handles synchronously, before the drop event ends.
-  const entries = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
-  const fallback = [...event.dataTransfer.files].map((file) => ({ path: file.name, file }));
-  try {
-    const items = [];
-    for (const entry of entries) items.push(...(await readEntry(entry)));
-    await importFiles(entries.length ? items : fallback);
-  } catch (error) {
-    status(error.message);
-  }
-});
-window.addEventListener('dragover', (event) => {
-  if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-});
-window.addEventListener('drop', (event) => event.preventDefault());
+        );
+        if (!confirmed) return;
+      }
 
-const offline = new OfflineCache({
-  notify: status,
-  beforeUpdate: async () => {
-    await saveNow();
-    if (!db || savedRevision !== saveRevision) return false;
-    bridge.destroy();
-    allowLeave = true;
+      const active = this.code.active;
+      this.use(next);
+      this.code.forget();
+      if (entries.length) this.code.open(entries[0][0]);
+      else if (next.files.has(active)) this.code.open(active, false);
+      else this.code.close();
+      this.changed();
+      this.console.log(`Imported ${entries.length} files into ${where}.`, 'success');
+      this.notify('Files added to your project.');
+    } catch (error) {
+      this.notify(error.message);
+      this.console.log(error.message, 'error');
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async beforeUpdate() {
+    await this.store.save();
+    if (!this.store.db || !this.store.isSaved()) return false;
+    await this.preview.end();
+    this.allowLeave = true;
     return true;
-  },
-});
+  }
 
-const buildTime = $('#build-time');
-buildTime.title = `Built ${new Date(buildTime.dateTime).toUTCString()}. The date below uses your local time.`;
-buildTime.textContent = new Date(buildTime.dateTime).toLocaleString(undefined, {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-});
-async function init() {
-  try {
-    let saved;
+  showBuildTime() {
+    const time = $('#build-time');
+    time.title = `Built ${new Date(time.dateTime).toUTCString()}. The date below uses your local time.`;
+    time.textContent = new Date(time.dateTime).toLocaleString(undefined, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  }
+
+  async open() {
+    this.preview.setState('stopped');
     try {
-      db = await openDatabase();
-      saved = await storage(db, 'load');
-    } catch {
-      status('Your browser could not save this project. Use Export ZIP to keep a copy.');
+      let saved;
+      try {
+        saved = await this.store.open();
+      } catch {
+        this.notify('Your browser could not save this project. Use Export ZIP to keep a copy.');
+      }
+      if (saved) this.restore(saved);
+      else {
+        await this.replaceProject(await this.examples.load());
+        await this.store.save();
+      }
+    } catch (error) {
+      this.notify(error.message);
+      this.console.log(error.message, 'error');
+      $('#save-status').textContent = 'Could not open project';
     }
-    if (saved) {
-      project = new Project(saved.files, saved.folders);
-      $('#hot-reload').checked = saved.hotReload !== false;
-      workspace.restore(saved.layout);
-      for (const folder of saved.collapsed || []) collapsed.add(folder);
-      updateProjectName();
-      const path =
-        saved.active === ''
-          ? null
-          : project.files.has(saved.active)
-            ? saved.active
-            : project.files.keys().next().value;
-      if (path) openFile(path, false);
-      else closeFile(false);
-      $('#save-status').textContent = 'Saved project opened';
-    } else {
-      replaceProject(await examples.load());
-      await saveNow();
-    }
-    setRuntimeState('stopped');
-    if (!runtimeAvailable) {
-      $('#preview-play').disabled = true;
+
+    if (this.capabilities.has('player')) this.offline.start();
+    else {
       $('#offline-status').textContent = 'Preview unavailable';
-      status(
-        'You can edit files and download your project, but the preview is unavailable in this version of the playground.',
-      );
-    } else offline.start();
-  } catch (error) {
-    status(error.message);
-    log(error.message, 'error');
-    $('#save-status').textContent = 'Could not open project';
+      this.notify(this.capabilities.reason('player'));
+    }
+  }
+
+  restore(saved) {
+    this.use(new Project(saved.files, saved.folders));
+    $('#hot-reload').checked = saved.hotReload !== false;
+    this.workspace.restore(saved.layout);
+    for (const folder of saved.collapsed || []) this.tree.collapsed.add(folder);
+    this.showProjectName();
+    const path =
+      saved.active === ''
+        ? null
+        : this.project.files.has(saved.active)
+          ? saved.active
+          : this.project.files.keys().next().value;
+    if (path) this.code.open(path, false);
+    else this.code.close();
+    $('#save-status').textContent = 'Saved project opened';
   }
 }
-init();
+
+Playground.start();

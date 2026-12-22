@@ -15,7 +15,9 @@
   </header>
   <div class="pg-toolbar" role="group" aria-label="Project controls">
     <div class="pg-transport">
-      <button class="pg-button pg-play" id="play" disabled>{{ICON_PLAY}}<span>Play</span></button>
+      <button class="pg-button pg-play" id="play" data-capability="player decompression" disabled>
+        {{ICON_PLAY}}<span>Play</span>
+      </button>
       <button class="pg-button" id="pause" disabled>{{ICON_PAUSE}}<span>Pause</span></button>
       <button class="pg-button" id="stop" disabled>{{ICON_STOP}}<span>Stop</span></button>
     </div>
@@ -123,7 +125,12 @@
           <span class="pg-view-tools"
             ><button id="expand-preview" aria-label="Expand preview" title="Expand preview">
               {{ICON_EXPAND}}</button
-            ><button id="restart-preview" aria-label="Restart preview" title="Restart preview">
+            ><button
+              id="restart-preview"
+              aria-label="Restart preview"
+              title="Restart preview"
+              data-capability="player decompression"
+            >
               {{ICON_REFRESH}}
             </button></span
           >
@@ -177,21 +184,88 @@
               <img src="../favicon.svg" alt="" width="44" height="52" />
               <h2>See your project in action.</h2>
               <p>Press Play to try your game or app here.</p>
-              <button class="pg-button pg-play" id="preview-play">{{ICON_PLAY}}Play</button>
+              <button class="pg-button pg-play" id="preview-play" data-capability="player decompression">
+                {{ICON_PLAY}}Play
+              </button>
             </div>
+          </div>
+          <div class="pg-preview-alert" id="preview-alert" role="alert" hidden>
+            <p>
+              <strong>Your project is not answering.</strong> Its code may be stuck in work that never ends.
+              Your files are safe.
+            </p>
+            <button class="pg-button pg-play" id="end-project">{{ICON_STOP}}Stop project</button>
           </div>
         </div>
         <div class="pg-preview-meta"><span id="render-stats">Preview ready</span></div>
         <div class="pg-console-section" id="console-panel">
           <div class="pg-console-head">
-            <span>CONSOLE <b id="console-count">0</b></span
-            ><span
+            <div class="pg-tool-tabs" role="tablist" aria-label="Project tools">
+              <button
+                role="tab"
+                id="console-tab"
+                data-panel-tab="console"
+                aria-controls="console-view"
+                aria-selected="true"
+              >
+                Console <b id="console-count">0</b>
+              </button>
+              <button
+                role="tab"
+                id="inspector-tab"
+                data-panel-tab="inspector"
+                aria-controls="inspector-view"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Inspector
+              </button>
+              <button
+                role="tab"
+                id="debugger-tab"
+                aria-selected="false"
+                tabindex="-1"
+                data-capability="debugger"
+              >
+                Debugger
+              </button>
+            </div>
+            <span
               ><button id="clear-console">Clear</button
               ><button id="hide-console" aria-label="Hide console">{{ICON_CLOSE}}</button></span
             >
           </div>
-          <div class="pg-console" id="console" role="log" aria-label="Project console" aria-live="polite">
-            <p class="pg-console-welcome">Messages and errors from your project appear here.</p>
+          <div class="pg-tool-view" id="console-view" role="tabpanel" aria-labelledby="console-tab">
+            <div class="pg-console" id="console" role="log" aria-label="Project console" aria-live="polite">
+              <p class="pg-console-welcome">Messages and errors from your project appear here.</p>
+            </div>
+            <form class="pg-console-form" id="console-form">
+              <label for="console-input" aria-hidden="true">&gt;</label
+              ><input
+                id="console-input"
+                aria-label="Console command for the project"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                enterkeyhint="send"
+                disabled
+                placeholder="Press Play to use the console"
+              />
+            </form>
+          </div>
+          <div
+            class="pg-tool-view"
+            id="inspector-view"
+            role="tabpanel"
+            aria-labelledby="inspector-tab"
+            hidden
+          >
+            <div class="pg-inspector-head">
+              <span id="inspector-status" role="status"
+                >Press Play, then Refresh to see the values of the running project.</span
+              ><button id="refresh-inspector" disabled>Refresh</button>
+            </div>
+            <div class="pg-inspector" id="inspector"></div>
           </div>
         </div>
       </section>
@@ -208,6 +282,7 @@
     <span id="notice-message" role="status"></span
     ><button id="dismiss-notice" aria-label="Dismiss notification">{{ICON_CLOSE}}</button>
   </div>
+  <div class="pg-capability-hint" id="capability-hint" popover="manual" role="tooltip" hidden></div>
   <noscript><p class="pg-noscript">Enable JavaScript to use the playground.</p></noscript>
 </section>
 <dialog
@@ -264,7 +339,7 @@
       <button type="button" class="pg-button pg-example-code" aria-haspopup="dialog">
         {{ICON_QR_CODE}}QR code
       </button>
-      <button type="button" class="pg-button pg-example-copy">
+      <button type="button" class="pg-button pg-example-copy" data-capability="clipboard">
         <span class="pg-copy-ready">{{ICON_COPY}}Copy ZIP URL</span>
         <span class="pg-copy-done">{{ICON_CHECK}}Copied</span>
       </button>
@@ -298,16 +373,17 @@
     <li>
       <strong>Try your project.</strong> Play starts it, Pause holds it in place, and Stop ends it. Click or
       tap the preview to use it. The console shows messages and errors. Click an error's file name to open
-      that line.
+      that line. Type a command in the console, such as help, and open Inspector to see the values of your
+      project.
     </li>
     <li>
       <strong>Try different screen sizes.</strong> Use the phone, tablet and desktop buttons. Rotate turns the
       preview sideways; Fit fills the space. Hide the console for more room.
     </li>
     <li>
-      <strong>See edits as you work.</strong> Auto update applies edits while your project runs. If a change
-      does not appear, press Play again. If your code freezes the tab, reload it to reopen your last saved
-      files.
+      <strong>See edits as you work.</strong> Auto update applies edits while your project runs and restarts
+      it when a change needs that. If your project stops answering, Stop project ends it and keeps your files.
+      In a browser that runs projects on the page, reload the tab instead.
     </li>
     <li>
       <strong>Add or replace files.</strong> Drop files into the file list or use Import. Open a Haylen
@@ -345,13 +421,13 @@
     <button class="pg-import-option" id="choose-files">
       {{ICON_FILE}}<span><strong>Files or ZIP</strong><small>Choose from your device</small></span>
     </button>
-    <button class="pg-import-option" id="choose-folder">
+    <button class="pg-import-option" id="choose-folder" data-capability="folders">
       {{ICON_FOLDER}}<span><strong>Folder</strong><small>Add a folder of files</small></span>
     </button>
     <button class="pg-import-option" id="choose-url" aria-haspopup="dialog">
       {{ICON_LINK}}<span><strong>From URL</strong><small>Paste a project ZIP link</small></span>
     </button>
-    <button class="pg-import-option" id="choose-camera" aria-haspopup="dialog">
+    <button class="pg-import-option" id="choose-camera" aria-haspopup="dialog" data-capability="camera">
       {{ICON_QR_CODE}}<span><strong>Scan QR code</strong><small>Use your device camera</small></span>
     </button>
   </div>
@@ -392,7 +468,9 @@
     <p id="project-link-error" role="alert"></p>
     <div class="pg-dialog-actions">
       <button type="button" class="pg-button" id="project-link-cancel">Cancel</button>
-      <button type="button" class="pg-button" id="project-link-toggle">Scan instead</button>
+      <button type="button" class="pg-button" id="project-link-toggle" data-capability="camera">
+        Scan instead
+      </button>
       <button type="button" class="pg-button pg-play" id="project-link-retry" hidden>Scan again</button>
       <button type="submit" class="pg-button pg-play">Continue</button>
     </div>

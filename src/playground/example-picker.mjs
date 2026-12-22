@@ -1,8 +1,9 @@
 export class ExamplePicker {
   static copiedDuration = 2000;
 
-  constructor(projects, onChoose) {
+  constructor(projects, onChoose, capabilities) {
     this.projects = projects;
+    this.capabilities = capabilities;
     this.onChoose = onChoose;
     this.dialog = document.querySelector('#examples-dialog');
     this.list = document.querySelector('#example-list');
@@ -31,6 +32,7 @@ export class ExamplePicker {
       const catalog = await this.projects.catalog();
       if (!this.dialog.open || request !== this.request) return;
       this.list.replaceChildren(...catalog.projects.map((example) => this.createCard(example)));
+      this.capabilities.apply(this.list);
       this.status.textContent = '';
     } catch (error) {
       if (this.dialog.open && request === this.request) this.status.textContent = error.message;

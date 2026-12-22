@@ -12,23 +12,38 @@ import {
   writeCompressedWasm,
 } from './demo-artifacts.mjs';
 
-// The page mode of the player: `haylen.js` holds both the engine and the page side of
-// the runtime, so the worker files of the Worker mode are not part of the playground.
-const runtimeScripts = ['haylen.js', 'haylen-audio-worklet.js', 'haylen-content-store.js'];
+// The player in both of its hostings: `haylen.js` holds the engine with the page side for the
+// page mode, and `haylen-page.js` with `haylen-worker.js` start the same engine in a dedicated
+// worker for the Worker mode, which the playground uses where the browser offers it.
+const runtimeScripts = [
+  'haylen.js',
+  'haylen-page.js',
+  'haylen-worker.js',
+  'haylen-audio-worklet.js',
+  'haylen-content-store.js',
+];
 export const runtimeNames = [...runtimeScripts, compressedWasmFile];
 
-// Version 2 of the editor contract, its requests that the playground sends and the page
-// fields it sets. The patterns hold for the minified Release runtime too.
-const editorContract = [
-  /\bkProtocol\s*=\s*2\b/,
-  /\bhello\s*\(/,
-  /\bedit\s*\(/,
-  /\bapplyChanges\s*\(/,
-  /\bpause\s*\(/,
-  /\bresume\s*\(/,
-  /\bprojectBudget\b/,
-  /\bstorageNamespace\b/,
-];
+// Version 2 of the editor contract in each script: the requests that the playground sends, the
+// page fields it sets and the Worker mode with its heartbeat and its end. The patterns hold for
+// the minified Release runtime too.
+const editorContract = {
+  'haylen.js': [
+    /\bkProtocol\s*=\s*2\b/,
+    /\bhello\s*\(/,
+    /\bedit\s*\(/,
+    /\bapplyChanges\s*\(/,
+    /\bpause\s*\(/,
+    /\bresume\s*\(/,
+    /\bconsole\s*\(/,
+    /\binspect\s*\(/,
+    /\bprojectBudget\b/,
+    /\bstorageNamespace\b/,
+    /\bonStats\b/,
+  ],
+  'haylen-page.js': [/\bprotocol\s*=\s*2\b/, /\bheartbeat\s*\(/, /\bterminate\s*\(/, /\bruntimeUrl\b/],
+  'haylen-worker.js': [/\bimportScripts\b/],
+};
 
 export async function verifyPlayer(directory) {
   for (const name of runtimeNames) {
@@ -37,9 +52,14 @@ export async function verifyPlayer(directory) {
     if (!info.isFile() || info.size === 0 || info.size > maxAssetBytes)
       throw new Error(`Invalid player artifact: ${name}`);
   }
-  const js = await readFile(path.join(directory, 'haylen.js'), 'utf8');
-  for (const contract of editorContract)
-    if (!contract.test(js)) throw new Error(`The upstream playground API changed: ${contract.source}`);
+  for (const [name, markers] of Object.entries(editorContract)) {
+    const js = await readFile(path.join(directory, name), 'utf8');
+    for (const marker of markers)
+      if (!marker.test(js))
+        throw new Error(
+          `The player of the web SDK lacks ${marker.source} in ${name}. Build the web SDK from the current Haylen sources with "haylen sdk build --target web".`,
+        );
+  }
   return readWasm(path.join(directory, compressedWasmFile));
 }
 
