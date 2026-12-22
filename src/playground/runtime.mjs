@@ -1,6 +1,7 @@
 // The disposable frame that hosts the Haylen player of one preview. Project data stays in the
-// editor, which boots the frame with the packed project and the hosting mode, and then talks to
-// it through a private port.
+// editor, which boots the frame with the packed project, the hosting mode and the web parts of
+// its plugins, and then talks to it through a private port. The frame is a classic script, so
+// the import map of the plugins comes before any module of the page loads.
 class PreviewHost {
   // The version of the editor contract that this playground speaks.
   static protocol = 2;
@@ -9,10 +10,12 @@ class PreviewHost {
   // How long the worker may go without answering before the editor hears that the project holds it.
   static heartbeatLimit = 2000;
   static heartbeatInterval = 500;
+  static pluginFiles = 'plugin-files';
 
   constructor() {
     this.token = location.hash.slice(1);
     this.port = null;
+    this.pluginFiles = new Map();
     // Batches of changes apply one at a time, so an edit never interleaves with the reload of
     // the batch before it. A paused app answers them only once it resumes, so the other
     // requests never wait behind a batch.
@@ -29,6 +32,8 @@ class PreviewHost {
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.send('escape');
     });
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.onmessage = (event) => this.servePluginFile(event);
     parent.postMessage({ haylenPlayground: this.token, type: 'ready' }, location.origin);
   }
 
@@ -102,7 +107,7 @@ class PreviewHost {
     return this.request('dispose');
   }
 
-  async start({ bytes, hosting }) {
+  async start({ bytes, hosting, plugins }) {
     const response = await fetch('./runtime/haylen.wasm.gz');
     if (!response.ok || !response.body)
       throw new Error(`The preview runtime could not be downloaded (HTTP ${response.status}).`);
@@ -110,6 +115,7 @@ class PreviewHost {
     const wasmBinary = new Uint8Array(await new Response(decoded).arrayBuffer());
     const worker = hosting === 'worker';
     const runtimeUrl = new URL('./runtime/haylen.js', location.href).href;
+    const pluginList = plugins.plugins.length ? await this.preparePlugins(plugins) : null;
 
     window.Module = {
       canvas: document.querySelector('canvas'),
@@ -123,6 +129,7 @@ class PreviewHost {
         projectBudget: PreviewHost.projectBudget,
         // Playground saves stay apart from the gallery samples served by the same origin.
         storageNamespace: 'playground',
+        ...(pluginList ? { pluginList } : {}),
         onLog: (level, line) => this.send('log', { level, line }),
         onStarted: (app) => {
           document.querySelector('#loading').hidden = true;
@@ -170,6 +177,57 @@ class PreviewHost {
     if (unresponsive === this.unresponsive) return;
     this.unresponsive = unresponsive;
     this.send(unresponsive ? 'unresponsive' : 'responsive', { milliseconds });
+  }
+
+  // The service worker of the playground serves the files of the web parts of the plugins at
+  // addresses of their own, so a module imports the files of its folder by relative paths. The
+  // import map lets a module import the module of another plugin as `haylen-plugin:<id>`.
+  async preparePlugins({ plugins, files }) {
+    if (!navigator.serviceWorker?.controller)
+      throw new Error(
+        'Plugins with a web part load through the offline files of the playground, which this tab has not installed. Reload the page, then press Play.',
+      );
+    this.pluginFiles = files;
+    const address = (path) =>
+      new URL(`./${PreviewHost.pluginFiles}/${this.token}/${path}`, location.href).href;
+    const script = async ({ file, src, integrity }) =>
+      file
+        ? { src: address(file), integrity: await PreviewHost.integrity(files.get(file)) }
+        : { src, integrity };
+
+    const imports = Object.fromEntries(
+      plugins.map((plugin) => [`haylen-plugin:${plugin.id}`, address(plugin.module)]),
+    );
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports });
+    document.head.append(map);
+
+    const entries = await Promise.all(
+      plugins.map(async (plugin) => ({
+        ...plugin,
+        module: address(plugin.module),
+        scripts: await Promise.all(plugin.scripts.map(script)),
+      })),
+    );
+    return URL.createObjectURL(
+      new Blob([JSON.stringify({ plugins: entries })], { type: 'application/json' }),
+    );
+  }
+
+  static async integrity(bytes) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
+    return `sha384-${btoa(String.fromCharCode(...digest))}`;
+  }
+
+  servePluginFile(event) {
+    const { data, ports } = event;
+    if (data?.type !== 'haylen-plugin-file' || !ports[0]) return;
+    const prefix = `${this.token}/`;
+    const bytes = data.path.startsWith(prefix)
+      ? this.pluginFiles.get(data.path.slice(prefix.length))
+      : undefined;
+    ports[0].postMessage(bytes ? { bytes } : { missing: true });
   }
 
   pageError(event) {

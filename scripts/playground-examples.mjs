@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodeQR } from 'qr';
@@ -38,6 +38,8 @@ function trackedFiles(engine, folder) {
 
 // A Haylen package carries `haylen.json`, the Lua modules under `source/`, the assets under
 // `content/` and, for every plugin that `haylen.json` lists, its `plugin.json` and `source/`.
+// The playground also runs the web part of a plugin, so an example carries the folder of its web
+// module and the scripts of the plugin folder that it adds to the page.
 function packageFiles(engine, sample, app) {
   const folder = path.join(engine, 'samples', sample.path);
   const files = trackedFiles(engine, folder)
@@ -47,14 +49,28 @@ function packageFiles(engine, sample, app) {
     if (entry.git)
       throw new Error(`The plugin ${id} of ${sample.path} comes from Git, which an example cannot hold.`);
     const plugin = path.resolve(folder, entry.path ?? path.join('plugins', id));
-    const pluginFiles = trackedFiles(engine, plugin).filter(
-      (file) => file === 'plugin.json' || file.startsWith('source/'),
-    );
-    if (!pluginFiles.includes('plugin.json'))
+    const tracked = trackedFiles(engine, plugin);
+    if (!tracked.includes('plugin.json'))
       throw new Error(`The plugin ${id} of ${sample.path} has no plugin.json.`);
+    const web = webFiles(JSON.parse(readFileSync(path.join(plugin, 'plugin.json'), 'utf8')));
+    const pluginFiles = tracked.filter(
+      (file) => file === 'plugin.json' || file.startsWith('source/') || web(file),
+    );
     for (const file of pluginFiles) files.push([`plugins/${id}/${file}`, path.join(plugin, file)]);
   }
   return files;
+}
+
+// Whether a file of a plugin belongs to its web part: a file of the folder of its web module, or
+// a script of the plugin folder that it adds to the page.
+function webFiles(manifest) {
+  const applies = (platforms) => !Array.isArray(platforms) || platforms.includes('web');
+  const module = applies(manifest.parts?.web?.platforms) ? manifest.parts?.web?.module : undefined;
+  const folder = module?.includes('/') ? module.slice(0, module.lastIndexOf('/') + 1) : null;
+  const scripts = (manifest.contributions ?? [])
+    .filter((item) => item.type === 'web.script' && item.file && applies(item.platforms))
+    .map((item) => item.file);
+  return (file) => file === module || (folder !== null && file.startsWith(folder)) || scripts.includes(file);
 }
 
 // Copies the package of every example from the samples of a Haylen checkout into

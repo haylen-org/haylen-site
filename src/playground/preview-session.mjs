@@ -1,11 +1,13 @@
 import { pack } from './archive.mjs';
 import { PlayerBridge } from './bridge.mjs';
+import { PluginList } from './plugin-list.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 
 // The preview of the project: Play, Pause and Stop, Auto update through the reload reports of
 // the editor contract, and what the player reports. The engine decides which change restarts the
-// app, so the editor only recreates the frame for a fresh Play.
+// app, so the editor only recreates the frame for a fresh Play and for a change of the web parts
+// of plugins, which the player loads when its page starts.
 export class PreviewSession {
   static hotDelay = 700;
   static noContract = { console: false, inspection: false };
@@ -35,6 +37,7 @@ export class PreviewSession {
     this.busy = false;
     this.generation = 0;
     this.runtimeFiles = new Map();
+    this.pluginSignature = '';
     this.hotTimer = 0;
     this.applying = false;
     this.hotReload = $('#hot-reload');
@@ -102,14 +105,17 @@ export class PreviewSession {
       this.setState('loading');
       await Promise.all([this.save(), this.end()]);
       if (generation !== this.generation) return;
+      const plugins = PluginList.describe(this.project.files);
+      for (const warning of plugins.warnings) this.console.log(warning, 'warning');
       this.contract = PreviewSession.noContract;
       this.runtimeFiles = new Map(this.project.files);
+      this.pluginSignature = PreviewSession.signature(plugins);
       const bytes = await pack(this.project);
       if (generation !== this.generation) return;
 
       if (matchMedia('(max-width: 1100px)').matches && focus) this.workspace.show('preview');
       const hosting = this.capabilities.has('workerHosting') ? 'worker' : 'page';
-      const frame = this.bridge.start({ bytes, hosting }, $('#preview-screen'));
+      const frame = this.bridge.start({ bytes, hosting, plugins }, $('#preview-screen'));
       if (focus) frame.focus();
       $('#preview-cover').hidden = true;
       this.stats.reset('Starting…');
@@ -117,6 +123,13 @@ export class PreviewSession {
       this.setState('fatal');
       this.console.log(error.message, 'error');
     }
+  }
+
+  // The web parts of the plugins with the paths of their files, which change when the list that
+  // the player loaded no longer matches the project.
+  static signature(plugins) {
+    const files = [...plugins.files.keys()].sort();
+    return JSON.stringify({ plugins: plugins.plugins, files });
   }
 
   async stop() {
@@ -167,6 +180,22 @@ export class PreviewSession {
     const files = [...this.project.files].filter(([path, bytes]) => this.runtimeFiles.get(path) !== bytes);
     const removed = [...this.runtimeFiles.keys()].filter((path) => !this.project.files.has(path));
     if (!files.length && !removed.length) return;
+
+    let plugins;
+    try {
+      plugins = PluginList.describe(this.project.files);
+    } catch (error) {
+      this.console.log(error.message, 'error');
+      return;
+    }
+    const changedPlugins =
+      PreviewSession.signature(plugins) !== this.pluginSignature ||
+      [...plugins.files.keys()].some((path) => this.runtimeFiles.get(path) !== this.project.files.get(path));
+    if (changedPlugins) {
+      this.console.log('Restarting the preview to load the web parts of the plugins again.', 'info');
+      this.play(true);
+      return;
+    }
 
     this.applying = true;
     this.runtimeFiles = new Map(this.project.files);

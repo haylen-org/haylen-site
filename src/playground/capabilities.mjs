@@ -35,7 +35,9 @@ export class Capabilities {
       serviceWorker:
         'serviceWorker' in navigator
           ? Capabilities.available()
-          : Capabilities.missing('This browser cannot keep the playground offline.'),
+          : Capabilities.missing(
+              'This browser cannot keep the playground offline or load the web part of a plugin.',
+            ),
       storage:
         typeof indexedDB === 'object'
           ? Capabilities.available()

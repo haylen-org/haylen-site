@@ -40,8 +40,15 @@ const editorContract = {
     /\bprojectBudget\b/,
     /\bstorageNamespace\b/,
     /\bonStats\b/,
+    /\bpluginList\b/,
   ],
-  'haylen-page.js': [/\bprotocol\s*=\s*2\b/, /\bheartbeat\s*\(/, /\bterminate\s*\(/, /\bruntimeUrl\b/],
+  'haylen-page.js': [
+    /\bprotocol\s*=\s*2\b/,
+    /\bheartbeat\s*\(/,
+    /\bterminate\s*\(/,
+    /\bruntimeUrl\b/,
+    /\bpluginList\b/,
+  ],
   'haylen-worker.js': [/\bimportScripts\b/],
 };
 
