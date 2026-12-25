@@ -6,8 +6,8 @@ const $ = (selector) => document.querySelector(selector);
 
 // The preview of the project: Play, Pause and Stop, Auto update through the reload reports of
 // the editor contract, and what the player reports. The engine decides which change restarts the
-// app, so the editor only recreates the frame for a fresh Play and for a change of the web parts
-// of plugins, which the player loads when its page starts.
+// app, so the editor only recreates the frame for a fresh Play and for a change of the web or
+// engine parts of plugins, whose modules a page never unloads.
 export class PreviewSession {
   static hotDelay = 700;
   static noContract = { console: false, inspection: false };
@@ -21,11 +21,23 @@ export class PreviewSession {
     unresponsive: 'Not answering',
   };
 
-  constructor({ capabilities, workspace, consolePanel, inspector, stats, editor, notify, onEscape, save }) {
+  constructor({
+    capabilities,
+    workspace,
+    consolePanel,
+    inspector,
+    debug,
+    stats,
+    editor,
+    notify,
+    onEscape,
+    save,
+  }) {
     this.capabilities = capabilities;
     this.workspace = workspace;
     this.console = consolePanel;
     this.inspector = inspector;
+    this.debug = debug;
     this.stats = stats;
     this.editor = editor;
     this.notify = notify;
@@ -62,6 +74,7 @@ export class PreviewSession {
   }
 
   setState(state) {
+    const changed = state !== this.state;
     this.state = state;
     const active = ['running', 'paused', 'error', 'unresponsive'].includes(state);
     $('#runtime-state').textContent = PreviewSession.labels[state];
@@ -73,6 +86,16 @@ export class PreviewSession {
     const answering = active && state !== 'unresponsive';
     this.console.setAvailable(answering && this.contract.console);
     this.inspector.setRunning(answering && this.contract.inspection);
+    if (changed && ['stopped', 'loading', 'fatal'].includes(state)) this.debug.detach();
+  }
+
+  // Whether the player runs a file as the editor shows it.
+  runs(path) {
+    return this.runtimeFiles.get(path) === this.project.files.get(path);
+  }
+
+  describePlugins() {
+    return PluginList.describe(this.project.files, { engineParts: this.capabilities.has('engineParts') });
   }
 
   validate() {
@@ -105,7 +128,7 @@ export class PreviewSession {
       this.setState('loading');
       await Promise.all([this.save(), this.end()]);
       if (generation !== this.generation) return;
-      const plugins = PluginList.describe(this.project.files);
+      const plugins = this.describePlugins();
       for (const warning of plugins.warnings) this.console.log(warning, 'warning');
       this.contract = PreviewSession.noContract;
       this.runtimeFiles = new Map(this.project.files);
@@ -125,8 +148,8 @@ export class PreviewSession {
     }
   }
 
-  // The web parts of the plugins with the paths of their files, which change when the list that
-  // the player loaded no longer matches the project.
+  // The plugins with a web or engine part and the paths of their files, which change when the list
+  // that the player loaded no longer matches the project.
   static signature(plugins) {
     const files = [...plugins.files.keys()].sort();
     return JSON.stringify({ plugins: plugins.plugins, files });
@@ -183,7 +206,7 @@ export class PreviewSession {
 
     let plugins;
     try {
-      plugins = PluginList.describe(this.project.files);
+      plugins = this.describePlugins();
     } catch (error) {
       this.console.log(error.message, 'error');
       return;
@@ -192,7 +215,7 @@ export class PreviewSession {
       PreviewSession.signature(plugins) !== this.pluginSignature ||
       [...plugins.files.keys()].some((path) => this.runtimeFiles.get(path) !== this.project.files.get(path));
     if (changedPlugins) {
-      this.console.log('Restarting the preview to load the web parts of the plugins again.', 'info');
+      this.console.log('Restarting the preview to load the plugins again.', 'info');
       this.play(true);
       return;
     }
@@ -200,8 +223,11 @@ export class PreviewSession {
     this.applying = true;
     this.runtimeFiles = new Map(this.project.files);
     try {
-      const report = await this.bridge.request('changes', { files, removed });
-      this.reloaded(report);
+      // The log points of the edited files follow the lines of the text that the player runs next.
+      await this.debug.follow([...files.map(([path]) => path), ...removed]);
+      const { report, started } = await this.bridge.request('changes', { files, removed });
+      if (started) this.showStart(started);
+      else this.reloaded(report);
     } catch (error) {
       if (error.code !== 'ended') this.console.log(error.message, 'error');
     } finally {
@@ -216,6 +242,7 @@ export class PreviewSession {
   reloaded(report) {
     if (!report) return;
     if (report.restarted) {
+      this.debug.clearError();
       this.console.log(`Restarting the project to apply your changes. ${report.reason}`, 'info');
       return;
     }
@@ -239,8 +266,9 @@ export class PreviewSession {
     if (type === 'escape') this.onEscape();
     else if (type === 'hello') this.hello(detail);
     else if (type === 'started') {
-      // An app whose start failed shows its error screen, which its error record already told.
-      if (this.state === 'fatal' || this.state === 'error') return;
+      // The answer of the run tells of the first start with its error, and an app that a change
+      // restarted and whose start failed shows its error screen, which its error record told.
+      if (['loading', 'fatal', 'error'].includes(this.state)) return;
       this.setState('running');
       this.console.log(`Running ${detail.name || 'your project'}.`, 'success');
       this.queueChanges();
@@ -253,22 +281,49 @@ export class PreviewSession {
       this.stats.reset('Preview ready');
     } else if (type === 'log') this.console.log(detail.line, detail.level);
     else if (type === 'stats') this.stats.show(detail);
-    else if (type === 'error') {
-      this.setState('error');
-      this.console.error(detail);
-      this.editor.markError(detail.file, detail.line, detail.message);
-    } else if (type === 'fatal') {
+    else if (type === 'logPoint') this.console.logPoint(detail);
+    else if (type === 'error') this.showError(detail);
+    else if (type === 'fatal') {
       this.setState('fatal');
       this.console.log(detail.message, 'error');
     } else if (type === 'unresponsive') this.setState('unresponsive');
     else if (type === 'responsive' && this.state === 'unresponsive') this.setState('running');
   }
 
-  hello({ capabilities, storage }) {
+  showError(error) {
+    this.setState('error');
+    this.console.error(error);
+    this.editor.markError(error.file, error.line, error.message);
+    this.debug.showError();
+  }
+
+  // The player is ready and has not run the project yet, so the debugger sees its first line.
+  async hello({ capabilities, storage }) {
+    const generation = this.generation;
     this.contract = { console: capabilities.console, inspection: capabilities.inspection };
-    this.setState(this.state);
-    if (storage.available) return;
-    this.console.log(storage.reason, 'warning');
-    this.notify(storage.reason);
+    if (!storage.available) {
+      this.console.log(storage.reason, 'warning');
+      this.notify(storage.reason);
+    }
+
+    try {
+      await this.debug.attach();
+      const started = await this.bridge.request('run');
+      if (generation === this.generation) this.showStart(started);
+    } catch (error) {
+      if (error.code === 'ended') return;
+      this.setState('fatal');
+      this.console.log(error.message, 'error');
+    }
+  }
+
+  // The answer of a run: the app that started, with the error that stopped its start, if any.
+  showStart({ app, error }) {
+    if (error) this.showError(error);
+    else {
+      this.setState('running');
+      this.console.log(`Running ${app.name || 'your project'}.`, 'success');
+    }
+    this.queueChanges();
   }
 }

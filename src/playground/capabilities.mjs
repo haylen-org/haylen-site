@@ -4,7 +4,7 @@
 export class Capabilities {
   static probeTimeout = 3000;
 
-  static async detect({ playerAvailable }) {
+  static async detect({ playerAvailable, enginePartsAvailable }) {
     const workerHosting = await Capabilities.workerHosting();
     return new Capabilities({
       player: playerAvailable
@@ -42,9 +42,9 @@ export class Capabilities {
         typeof indexedDB === 'object'
           ? Capabilities.available()
           : Capabilities.missing('This browser cannot save projects. Use Export ZIP to keep your work.'),
-      debugger: Capabilities.missing(
-        'The playground cannot stop at breakpoints or step through code. Use log messages, the console and the inspector, or debug the project with Haylen on your computer.',
-      ),
+      engineParts: enginePartsAvailable
+        ? Capabilities.available()
+        : Capabilities.missing('This version of the playground does not load the engine parts of plugins.'),
     });
   }
 

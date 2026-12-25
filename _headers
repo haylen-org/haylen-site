@@ -18,3 +18,5 @@
   X-Robots-Tag: noindex, follow
 /playground/runtime/*
   X-Robots-Tag: noindex, follow
+/playground/dynamic-runtime/*
+  X-Robots-Tag: noindex, follow

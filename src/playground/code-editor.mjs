@@ -1,5 +1,6 @@
 import { basicSetup, EditorView } from 'codemirror';
-import { EditorState } from '@codemirror/state';
+import { EditorState, StateEffect } from '@codemirror/state';
+import { gutter, GutterMarker } from '@codemirror/view';
 import { search } from '@codemirror/search';
 import { StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -9,10 +10,29 @@ import { xml } from '@codemirror/legacy-modes/mode/xml';
 import { css } from '@codemirror/legacy-modes/mode/css';
 import { json, jsonParseLinter } from '@codemirror/lang-json';
 import { linter, setDiagnostics } from '@codemirror/lint';
+import { LogPoints } from './log-points.mjs';
 import { encoder, isText } from './project.mjs';
 import { SearchPanel } from './search-panel.mjs';
 
 const $ = (selector) => document.querySelector(selector);
+
+// The mark of a log point beside its line, hollow when the player refused it.
+class LogPointMarker extends GutterMarker {
+  constructor(refused) {
+    super();
+    this.refused = refused;
+  }
+
+  eq(other) {
+    return this.refused === other.refused;
+  }
+
+  toDOM() {
+    const mark = document.createElement('span');
+    mark.textContent = this.refused ? '○' : '●';
+    return mark;
+  }
+}
 
 // The open file: a CodeMirror state for each text file, kept while the file stays in the
 // project, or a preview of an asset. Edits go into the canonical project at once.
@@ -27,8 +47,11 @@ export class CodeEditor {
     webp: 'image/webp',
   };
 
+  static logPointsChanged = StateEffect.define();
+
   static theme = EditorView.theme(
     {
+      '.pg-log-points': { minWidth: '16px', cursor: 'pointer', color: '#f0cf91', textAlign: 'center' },
       '&': { color: '#c8d7ea', backgroundColor: '#0d131d' },
       '.cm-content': { caretColor: '#9dafff' },
       '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#162333' },
@@ -64,10 +87,13 @@ export class CodeEditor {
     return [];
   }
 
-  constructor({ workspace, onEdit, onChange, notify }) {
+  constructor({ workspace, logPoints, onEdit, onChange, onCursor, onLogPoint, notify }) {
     this.workspace = workspace;
+    this.logPoints = logPoints;
     this.onEdit = onEdit;
     this.onChange = onChange;
+    this.onCursor = onCursor;
+    this.onLogPoint = onLogPoint;
     this.notify = notify;
     this.project = null;
     this.active = '';
@@ -81,19 +107,50 @@ export class CodeEditor {
     this.project = project;
   }
 
-  // The states of files that moved or left describe files the project no longer holds.
+  // The states of files that moved or left describe files the project no longer holds. The view
+  // goes with them, since closing or opening a file keeps the state of the view that shows.
   forget() {
     this.states.clear();
+    this.view?.destroy();
+    this.view = undefined;
   }
 
   isTextFile(path) {
     return isText(path) && this.project.files.get(path).length <= CodeEditor.editableBytes;
   }
 
+  // The gutter of the log points, before the line numbers, where a click opens the one of a line.
+  logPointGutter(path) {
+    if (!LogPoints.accepts(path)) return [];
+    const lineOf = (view, block) => view.state.doc.lineAt(block.from).number;
+    return gutter({
+      class: 'pg-log-points',
+      lineMarker: (view, block) => {
+        const point = this.logPoints.find(path, lineOf(view, block));
+        return point ? new LogPointMarker(point.state === 'refused') : null;
+      },
+      lineMarkerChange: (update) =>
+        update.transactions.some((transaction) =>
+          transaction.effects.some((effect) => effect.is(CodeEditor.logPointsChanged)),
+        ),
+      domEventHandlers: {
+        mousedown: (view, block) => {
+          this.onLogPoint(path, lineOf(view, block));
+          return true;
+        },
+      },
+    });
+  }
+
+  showLogPoints() {
+    this.view?.dispatch({ effects: CodeEditor.logPointsChanged.of(null) });
+  }
+
   makeState(path) {
     return EditorState.create({
       doc: this.project.text(path),
       extensions: [
+        this.logPointGutter(path),
         basicSetup,
         search({ createPanel: (view) => new SearchPanel(view), top: true }),
         CodeEditor.theme,
@@ -120,6 +177,7 @@ export class CodeEditor {
       try {
         this.project.import([[this.active, encoder.encode(update.state.doc.toString())]]);
         this.states.set(this.active, update.state);
+        this.moveLogPoints(update);
         this.onEdit(this.active);
         this.showSize();
       } catch (error) {
@@ -127,6 +185,14 @@ export class CodeEditor {
       }
     }
     if (update.selectionSet || update.docChanged) this.showCursor();
+  }
+
+  // A log point stays with the code of its line, so text that arrives before the line moves it.
+  moveLogPoints({ startState, state, changes }) {
+    this.logPoints.move(this.active, (line) => {
+      if (line > startState.doc.lines) return line;
+      return state.doc.lineAt(changes.mapPos(startState.doc.line(line).from, 1)).number;
+    });
   }
 
   open(path, switchPane = true) {
@@ -210,6 +276,7 @@ export class CodeEditor {
     const head = this.view.state.selection.main.head;
     const line = this.view.state.doc.lineAt(head);
     $('#cursor-position').textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
+    this.onCursor(this.active, line.number);
   }
 
   showSize() {

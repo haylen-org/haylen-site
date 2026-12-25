@@ -4,31 +4,44 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { filesUnder } from './demo-artifacts.mjs';
-import { runtimeNames, verifyPlayer } from './playground-runtime.mjs';
+import { runtimeNames, verifyPlayer, shaderFolder } from './playground-runtime.mjs';
 import { buildPlaygroundExamples } from './playground-examples.mjs';
+
+// Checks a staged player and copies it into the site. Answers the engine revision it came from.
+async function publishPlayer(source, target) {
+  const wasm = await verifyPlayer(source);
+  const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
+  const digest = createHash('sha256').update(wasm).digest('hex');
+  if (
+    manifest.schemaVersion !== 1 ||
+    manifest.sha256 !== digest ||
+    (manifest.engineRevision !== null && !/^[a-f0-9]{40}$/.test(manifest.engineRevision))
+  )
+    throw new Error('Invalid playground player provenance');
+  await mkdir(target, { recursive: true });
+  for (const name of [...runtimeNames, 'manifest.json'])
+    await cp(path.join(source, name), path.join(target, name));
+  await cp(path.join(source, shaderFolder), path.join(target, shaderFolder), { recursive: true });
+  return manifest.engineRevision;
+}
 
 export async function buildPlayground(root, dist, origin, samples) {
   const source = path.join(root, '.cache/web-player');
+  const dynamicSource = path.join(root, '.cache/web-player-dynamic');
   const available = existsSync(source);
+  const engineParts = available && existsSync(dynamicSource);
   if (!available && process.env.HAYLEN_REQUIRE_PLAYGROUND_RUNTIME === '1')
     throw new Error(
       'Production requires the editable Haylen playground player. Run npm run playground:runtime.',
     );
   let playerRevision = null;
   if (available) {
-    const wasm = await verifyPlayer(source);
-    const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
-    const digest = createHash('sha256').update(wasm).digest('hex');
-    if (
-      manifest.schemaVersion !== 1 ||
-      manifest.sha256 !== digest ||
-      (manifest.engineRevision !== null && !/^[a-f0-9]{40}$/.test(manifest.engineRevision))
-    )
-      throw new Error('Invalid playground player provenance');
-    playerRevision = manifest.engineRevision;
-    await mkdir(path.join(dist, 'playground/runtime'), { recursive: true });
-    for (const name of [...runtimeNames, 'manifest.json'])
-      await cp(path.join(source, name), path.join(dist, 'playground/runtime', name));
+    playerRevision = await publishPlayer(source, path.join(dist, 'playground/runtime'));
+  }
+  if (engineParts) {
+    const revision = await publishPlayer(dynamicSource, path.join(dist, 'playground/dynamic-runtime'));
+    if (revision !== playerRevision)
+      throw new Error('The two playground players come from different engine revisions. Stage them again.');
   }
   // The editor is a module, while the frame host is a classic script, so the import map of the
   // web parts of plugins comes before any module of the frame loads.
@@ -73,7 +86,7 @@ export async function buildPlayground(root, dist, origin, samples) {
     notices.push(`${name}\n${license}`);
   }
   await writeFile(path.join(dist, 'licenses/playground.txt'), notices.join('\n\n'));
-  return { available, examples };
+  return { available, engineParts, examples };
 }
 
 export async function buildOfflineCache(dist, available, examples) {
@@ -91,6 +104,8 @@ export async function buildOfflineCache(dist, available, examples) {
   for await (const file of filesUnder(path.join(dist, 'playground'))) {
     const relative = path.relative(dist, file).split(path.sep).join('/');
     if (relative === 'playground/index.html' || relative.endsWith('.LEGAL.txt')) continue;
+    // Few projects need the player of engine parts, so it downloads only when one runs.
+    if (relative.startsWith('playground/dynamic-runtime/')) continue;
     paths.push('/' + (relative === 'playground/runtime.html' ? 'playground/runtime' : relative));
   }
   paths.sort();

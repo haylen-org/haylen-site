@@ -1,13 +1,16 @@
 import { decoder } from './project.mjs';
 
-// The web parts of the plugins of a project, which the player loads through the list of
-// `Module.haylen.pluginList` when the preview starts, in the order of `haylen.json` with every
-// plugin after the plugins it depends on. The files under the folder of each web module travel
-// with the preview, so a module imports the modules of its folder by relative paths.
+// The web and engine parts of the plugins of a project, which the player loads through the request
+// `plugins` of the editor contract before it runs the project, in the order of `haylen.json` with
+// every plugin after the plugins it depends on. The files under the folder of each web module
+// travel with the preview, so a module imports the modules of its folder by relative paths.
 export class PluginList {
   static scriptType = 'web.script';
+  static editorType = 'web.editorModule';
+  static binariesFile = 'haylen-engine-part.json';
 
-  static describe(files) {
+  // `engineParts` tells whether the playground has the player that loads engine parts.
+  static describe(files, { engineParts }) {
     const app = PluginList.readJson(files, 'haylen.json');
     const entries = Object.entries(app.plugins ?? {});
     const manifests = new Map();
@@ -31,10 +34,9 @@ export class PluginList {
       }
 
       const parts = manifest.parts ?? {};
-      if (parts.engine && PluginList.appliesToWeb(parts.engine.platforms))
-        warnings.push(
-          `The plugin "${id}" has an engine part, which the playground cannot compile or load. Its Lua and web parts run without it.`,
-        );
+      const engine = PluginList.enginePart(id, parts.engine, files, engineParts);
+      warnings.push(...engine.warnings);
+      if (engine.module) pluginFiles.set(engine.module, files.get(engine.module));
       for (const contribution of manifest.contributions ?? [])
         if (
           contribution.type?.startsWith('web.') &&
@@ -42,11 +44,23 @@ export class PluginList {
           PluginList.appliesToWeb(contribution.platforms)
         )
           warnings.push(
-            `The plugin "${id}" adds "${contribution.type}" to a website, which the playground does not build.`,
+            contribution.type === PluginList.editorType
+              ? `The plugin "${id}" extends the editor, which the playground does not offer. Its other parts run without it.`
+              : `The plugin "${id}" adds "${contribution.type}" to a website, which the playground does not build.`,
           );
 
+      const plugin = {
+        id,
+        parameters: PluginList.parameters(manifest, entry),
+        scripts: [],
+        userActivation: [],
+        ...(engine.module ? { engineModule: engine.module } : {}),
+      };
       const web = parts.web;
-      if (!web || !PluginList.appliesToWeb(web.platforms)) continue;
+      if (!web || !PluginList.appliesToWeb(web.platforms)) {
+        if (engine.module) plugins.push(plugin);
+        continue;
+      }
       const module = `plugins/${id}/${web.module}`;
       if (!files.has(module))
         throw new Error(
@@ -59,9 +73,7 @@ export class PluginList {
         if (path === module || (folder && path.startsWith(folder))) pluginFiles.set(path, bytes);
 
       plugins.push({
-        id,
-        version: manifest.version,
-        parameters: PluginList.parameters(manifest, entry),
+        ...plugin,
         module,
         scripts: PluginList.scripts(id, manifest, files, pluginFiles),
         userActivation: web.userActivation ?? [],
@@ -70,9 +82,37 @@ export class PluginList {
     return { plugins, files: pluginFiles, warnings };
   }
 
+  // The side module of the engine part of a plugin for the web, which `haylen plugin package`
+  // builds, or the warnings that tell why the preview runs without it.
+  static enginePart(id, part, files, supported) {
+    if (!part || !PluginList.appliesToWeb(part.platforms)) return { warnings: [] };
+    const without = (reason) => ({
+      warnings: [`The plugin "${id}" has an engine part, ${reason} Its other parts run without it.`],
+    });
+    if (!part.prebuilt)
+      return without(
+        'which the playground cannot compile. Build it with "haylen plugin package --target web" and import the packaged plugin.',
+      );
+    if (!supported) return without('which this version of the playground does not load.');
+    if (!part.entry) return without('which starts before any project, so the playground does not load it.');
+
+    const folder = `plugins/${id}/${part.prebuilt.replace(/\/+$/, '')}`;
+    const list = `${folder}/${PluginList.binariesFile}`;
+    if (!files.has(list))
+      return without(`and ${list} is missing. Package the plugin again with "haylen plugin package".`);
+    const slice = PluginList.readJson(files, list).slices?.find(
+      ({ system, kind }) => system === 'web' && kind === 'shared',
+    );
+    const module = `${folder}/${slice?.file}`;
+    if (!slice || !files.has(module))
+      return without(
+        'which holds no side module for the web. Package it with "haylen plugin package --target web".',
+      );
+    return { module, warnings: [] };
+  }
+
   // The classic scripts of the SDKs that the plugin names: an address with the hash of its
-  // content, or a file of the plugin folder, which travels with the preview and whose hash the
-  // preview computes as it serves it.
+  // content, or a file of the plugin folder, which travels with the preview.
   static scripts(id, manifest, files, pluginFiles) {
     const scripts = [];
     for (const item of manifest.contributions ?? []) {

@@ -4,10 +4,12 @@ import { ActionDialog } from './action-dialog.mjs';
 import { Capabilities } from './capabilities.mjs';
 import { CodeEditor } from './code-editor.mjs';
 import { ConsolePanel } from './console-panel.mjs';
+import { DebuggerPanel } from './debugger-panel.mjs';
 import { ExamplePicker } from './example-picker.mjs';
 import { ExampleProjects } from './examples.mjs';
 import { FileTree } from './file-tree.mjs';
 import { InspectorPanel } from './inspector-panel.mjs';
+import { LogPoints } from './log-points.mjs';
 import { Notifications } from './notifications.mjs';
 import { OfflineCache } from './offline-cache.mjs';
 import { PreviewSession } from './preview-session.mjs';
@@ -27,6 +29,7 @@ class Playground {
   static async start() {
     const capabilities = await Capabilities.detect({
       playerAvailable: $('.playground').dataset.runtime === 'available',
+      enginePartsAvailable: $('.playground').dataset.engineParts === 'available',
     });
     capabilities.apply();
     await new Playground(capabilities).open();
@@ -46,8 +49,19 @@ class Playground {
     this.workspace = new WorkspaceLayout(() => this.remember());
     this.store = new WorkspaceStore({ snapshot: () => this.snapshot(), notify: this.notify });
     this.tree = new FileTree({ onOpen: (path) => this.code.open(path), onRename: () => this.rename() });
+    this.logPoints = new LogPoints((path) => this.logPointsChanged(path));
+    this.debug = new DebuggerPanel({
+      logPoints: this.logPoints,
+      request: (method, params) => this.preview.bridge.request(method, params),
+      reveal: (path, line) => this.code.reveal(path, line),
+      isCurrent: (path) => this.preview.runs(path),
+      onStates: () => this.code.showLogPoints(),
+    });
     this.code = new CodeEditor({
       workspace: this.workspace,
+      logPoints: this.logPoints,
+      onCursor: (path, line) => this.debug.followCursor(path, line),
+      onLogPoint: (path, line) => this.editLogPoint(path, line),
       onEdit: (path) => this.edited(path),
       onChange: () => this.showActive(),
       notify: this.notify,
@@ -65,6 +79,7 @@ class Playground {
       workspace: this.workspace,
       consolePanel: this.console,
       inspector: this.inspector,
+      debug: this.debug,
       stats: new StatsView(),
       editor: this.code,
       notify: this.notify,
@@ -129,6 +144,7 @@ class Playground {
       hotReload: $('#hot-reload').checked,
       layout: { ...this.workspace.state },
       collapsed: [...this.tree.collapsed],
+      logPoints: this.logPoints.snapshot(),
     };
   }
 
@@ -145,9 +161,22 @@ class Playground {
   // The project changed as a whole: files moved, left or arrived.
   changed() {
     this.code.forget();
+    this.logPoints.prune(this.project.files);
+    this.debug.showPoints();
     this.showProjectName();
     this.remember();
     this.preview.queueChanges();
+  }
+
+  logPointsChanged(path) {
+    this.debug.changed(path);
+    this.remember();
+  }
+
+  editLogPoint(path, line) {
+    this.workspace.show('console');
+    this.showPanel('debugger');
+    this.debug.edit(path, line);
   }
 
   showActive() {
@@ -267,6 +296,7 @@ class Playground {
       const to = cleanPath(requested);
       const active = this.code.active;
       this.project.move(from, to);
+      this.logPoints.rename(from, to);
       this.code.forget();
       this.tree.selected = to;
       const next = active === from || active.startsWith(from + '/') ? to + active.slice(from.length) : active;
@@ -313,6 +343,8 @@ class Playground {
   async replaceProject(next, path = 'source/main.lua') {
     await this.preview.stop();
     this.use(next);
+    this.logPoints.restore([]);
+    this.debug.showPoints();
     this.tree.selected = '';
     this.tree.collapsed.clear();
     for (const folder of next.folders) if (folder.includes('/')) this.tree.collapsed.add(folder);
@@ -482,6 +514,9 @@ class Playground {
 
   restore(saved) {
     this.use(new Project(saved.files, saved.folders));
+    this.logPoints.restore(saved.logPoints);
+    this.logPoints.prune(this.project.files);
+    this.debug.showPoints();
     $('#hot-reload').checked = saved.hotReload !== false;
     this.workspace.restore(saved.layout);
     for (const folder of saved.collapsed || []) this.tree.collapsed.add(folder);

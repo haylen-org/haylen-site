@@ -1,15 +1,39 @@
 [
   {
     "path": "games/tiny-island",
-    "name": "Tiny Island",
+    "name": "Haylen Island",
     "category": "Games",
     "description": "A survival game with an island, characters, combat and a day-and-night cycle.",
     "cover": "island",
     "image": "games-tiny-island-preview.png"
   },
   {
+    "path": "games/bolt-city",
+    "name": "Haylen Bolts",
+    "category": "Games",
+    "description": "A 3D open-world game in a seaside city. Drive a van through traffic, help people in four districts and calm the robots that a storm drove wild.",
+    "cover": "engine",
+    "image": "games-bolt-city-preview.png"
+  },
+  {
+    "path": "games/lantern-cove",
+    "name": "Haylen Lanterns",
+    "category": "Games",
+    "description": "A 3D adventure on a group of islands. Carry oil by land and by boat to light four beacons, and stay close to the light when the crabs come out at night.",
+    "cover": "engine",
+    "image": "games-lantern-cove-preview.png"
+  },
+  {
+    "path": "games/raft-rumble",
+    "name": "Haylen Raft",
+    "category": "Games",
+    "description": "A party brawl on a raft, where animals in swim rings push each other into the water. Play against bots or with friends through an invite code.",
+    "cover": "engine",
+    "image": "games-raft-rumble-preview.png"
+  },
+  {
     "path": "games/taskbar-quest",
-    "name": "Haylen Taskbar Quest",
+    "name": "Haylen Quest",
     "category": "Games",
     "description": "A small game made for a desktop taskbar. The web version runs inside a browser tab.",
     "cover": "quest",
@@ -17,7 +41,7 @@
   },
   {
     "path": "apps/car-dashboard",
-    "name": "Car Dashboard",
+    "name": "Haylen Dashboard",
     "category": "Apps",
     "description": "An electric-car cockpit with a live speedometer, lane assist, turn-by-turn navigation, battery and tyre readings, and controls for climate and media.",
     "cover": "car",
@@ -25,7 +49,7 @@
   },
   {
     "path": "apps/smart-home",
-    "name": "Smart Home",
+    "name": "Haylen Home",
     "category": "Apps",
     "description": "A wall panel with selectable energy charts, weather, a two-tone thermostat, room lighting, security, scenes and an audio player.",
     "cover": "home",
@@ -33,7 +57,7 @@
   },
   {
     "path": "apps/music-streaming",
-    "name": "Music Streaming",
+    "name": "Haylen Music",
     "category": "Apps",
     "description": "A music app with playlists, browsing screens and playback controls.",
     "cover": "music",
@@ -41,7 +65,7 @@
   },
   {
     "path": "apps/online-store",
-    "name": "Online Store",
+    "name": "Haylen Store",
     "category": "Apps",
     "description": "A shopping app with product pages, categories and a cart interface.",
     "cover": "store",
@@ -49,7 +73,7 @@
   },
   {
     "path": "apps/photo-social",
-    "name": "Photo Social",
+    "name": "Haylen Photos",
     "category": "Apps",
     "description": "A social app with a photo feed, profiles and messages.",
     "cover": "photo",
@@ -57,12 +81,28 @@
     "playgroundDefault": true
   },
   {
+    "path": "apps/product-configurator",
+    "name": "Haylen Configurator",
+    "category": "Apps",
+    "description": "A 3D showroom for a lounge chair. Turn around it, choose its fabrics and finishes, and review the order.",
+    "cover": "engine",
+    "image": "apps-product-configurator-preview.png"
+  },
+  {
     "path": "apps/ride-hailing",
-    "name": "Ride Hailing",
+    "name": "Haylen Rides",
     "category": "Apps",
     "description": "A ride-booking app with a map, destinations and trip details.",
     "cover": "ride",
     "image": "apps-ride-hailing-preview.png"
+  },
+  {
+    "path": "xr/sculpture-gallery",
+    "name": "Haylen Gallery",
+    "category": "XR",
+    "description": "A sunny gallery with four moving sculptures. Walk through it on a screen, or visit it with a headset.",
+    "cover": "engine",
+    "image": "xr-sculpture-gallery-preview.png"
   },
   {
     "path": "tests",
@@ -71,15 +111,23 @@
     "description": "A collection of engine tests for graphics, physics, UI, audio and other features.",
     "cover": "tests",
     "image": "tests-preview.png",
-    "playgroundExclusion": "The test project holds more than 1,400 files and folders, past the 1,000 that a Playground project can hold."
+    "playgroundExclusion": "The test project holds more than 1,500 files and folders, past the 1,000 that a Playground project can hold."
   },
   {
     "path": "cpp/embedding",
-    "name": "C++ Embedding",
+    "name": "Haylen Embedding",
     "category": "C++",
     "description": "A C++ project that uses Haylen to draw its logo, text and an animated orbit.",
     "cover": "cpp",
     "image": "cpp-embedding-preview.png",
+    "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
+  },
+  {
+    "path": "cpp/retro-screen",
+    "name": "Haylen Retro",
+    "category": "C++",
+    "description": "A C++ project that draws a 3D scene and adds an effect of its own that makes the picture look like an old television.",
+    "cover": "engine",
     "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
   }
 ]

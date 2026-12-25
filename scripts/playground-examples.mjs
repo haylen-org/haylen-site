@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodeQR } from 'qr';
@@ -44,7 +44,9 @@ function packageFiles(engine, sample, app) {
   const folder = path.join(engine, 'samples', sample.path);
   const files = trackedFiles(engine, folder)
     .filter((file) => file === 'haylen.json' || /^(?:source|content)\//.test(file))
-    .map((file) => [file, path.join(folder, file)]);
+    .flatMap((file) =>
+      shaderSource.test(file) ? compiledShader(engine, sample, file) : [[file, path.join(folder, file)]],
+    );
   for (const [id, entry] of Object.entries(app.plugins ?? {})) {
     if (entry.git)
       throw new Error(`The plugin ${id} of ${sample.path} comes from Git, which an example cannot hold.`);
@@ -59,6 +61,26 @@ function packageFiles(engine, sample, app) {
     for (const file of pluginFiles) files.push([`plugins/${id}/${file}`, path.join(plugin, file)]);
   }
   return files;
+}
+
+// The player loads compiled shaders alone, so an example carries the one that the web build of the
+// sample made in place of its source. A checkout without that build stages the example without the
+// shader, which is enough for the checks of the site and never for production.
+const shaderSource = /^content\/shaders\/.+\.glsl$/;
+
+function compiledShader(engine, sample, file) {
+  const apps = path.join(engine, 'build/apps');
+  const name = file.replace(/\.glsl$/, '.shader');
+  const builds = (existsSync(apps) ? readdirSync(apps) : [])
+    .filter((folder) => folder.replace(/-[0-9a-f]+$/, '') === path.basename(sample.path))
+    .map((folder) => path.join(apps, folder, 'imported', name))
+    .filter((compiled) => existsSync(compiled));
+  if (builds.length) return [[name, builds[0]]];
+  if (process.env.HAYLEN_REQUIRE_PLAYGROUND_RUNTIME === '1')
+    throw new Error(
+      `The sample ${sample.path} has no compiled ${name}. Build the web demos before the examples with npm run demos:build.`,
+    );
+  return [];
 }
 
 // Whether a file of a plugin belongs to its web part: a file of the folder of its web module, or

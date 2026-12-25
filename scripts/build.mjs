@@ -43,7 +43,7 @@ function validateSamples(samples) {
   for (const sample of samples) {
     if (!samplePathPattern.test(sample.path) || seen.has(sample.path))
       throw new Error(`Invalid or duplicate sample: ${sample.path}`);
-    if (!['Games', 'Apps', 'Tests', 'C++'].includes(sample.category))
+    if (!['Games', 'Apps', 'XR', 'Tests', 'C++'].includes(sample.category))
       throw new Error(`Invalid category: ${sample.category}`);
     if (!/^[a-z0-9-]+$/.test(sample.cover)) throw new Error(`Invalid cover: ${sample.cover}`);
     if (
@@ -244,6 +244,7 @@ async function main() {
     all: 'All projects',
     games: 'Games',
     apps: 'Apps',
+    xr: 'XR',
     tests: 'Tests',
     'c++': 'C++',
   };
@@ -257,6 +258,7 @@ async function main() {
     ...icons,
     PAGE_ASSETS: '',
     PLAYGROUND_RUNTIME: playground.available ? 'available' : 'unavailable',
+    PLAYGROUND_ENGINE_PARTS: playground.engineParts ? 'available' : 'unavailable',
     BUILD_TIME_ISO: new Date().toISOString(),
     SAMPLE_COUNT: samples.length,
     PUBLISHED_COUNT: published,

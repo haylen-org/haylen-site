@@ -1,4 +1,9 @@
-<section class="playground" aria-labelledby="playground-title" data-runtime="{{PLAYGROUND_RUNTIME}}">
+<section
+  class="playground"
+  aria-labelledby="playground-title"
+  data-runtime="{{PLAYGROUND_RUNTIME}}"
+  data-engine-parts="{{PLAYGROUND_ENGINE_PARTS}}"
+>
   <header class="pg-heading">
     <div class="pg-identity">
       <img src="../favicon.svg" alt="" width="24" height="28" />
@@ -223,9 +228,10 @@
               <button
                 role="tab"
                 id="debugger-tab"
+                data-panel-tab="debugger"
+                aria-controls="debugger-view"
                 aria-selected="false"
                 tabindex="-1"
-                data-capability="debugger"
               >
                 Debugger
               </button>
@@ -266,6 +272,70 @@
               ><button id="refresh-inspector" disabled>Refresh</button>
             </div>
             <div class="pg-inspector" id="inspector"></div>
+          </div>
+          <div class="pg-tool-view" id="debugger-view" role="tabpanel" aria-labelledby="debugger-tab" hidden>
+            <div class="pg-debugger">
+              <p id="debugger-status" role="status"></p>
+              <h3>Log points</h3>
+              <p>
+                A log point writes a message to the console each time its line runs. Put Lua between braces to
+                show a value, such as {player.x}.
+              </p>
+              <form id="log-point-form">
+                <label class="pg-wide"
+                  >File <input name="file" readonly placeholder="Open a Lua file"
+                /></label>
+                <label>Line <input name="line" type="number" min="1" required value="1" /></label>
+                <label class="pg-wide"
+                  >Message
+                  <input
+                    name="message"
+                    required
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="Speed is {speed}"
+                /></label>
+                <label
+                  >Condition
+                  <input
+                    name="condition"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="speed > 10"
+                /></label>
+                <label
+                  >Hit count <input name="hitCount" autocomplete="off" spellcheck="false" placeholder=">= 5"
+                /></label>
+                <button>Save log point</button>
+              </form>
+              <ul class="pg-log-point-list" id="log-points"></ul>
+              <h3>Errors</h3>
+              <label class="pg-check"
+                ><input type="checkbox" id="watch-errors" />Keep the stack and the values of errors. Your
+                project runs slower while this is on.</label
+              >
+              <div id="error-stack" hidden>
+                <p id="error-message"></p>
+                <ol class="pg-frames" id="error-frames"></ol>
+                <ul class="pg-inspector-list" id="frame-values"></ul>
+              </div>
+              <h3>Evaluate</h3>
+              <form id="evaluate-form">
+                <label class="pg-wide"
+                  ><span id="evaluate-scope">Globals</span>
+                  <input
+                    id="evaluate-input"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    enterkeyhint="go"
+                /></label>
+                <button>Evaluate</button>
+              </form>
+              <ul class="pg-inspector-list" id="evaluate-result" aria-live="polite"></ul>
+            </div>
           </div>
         </div>
       </section>
@@ -377,6 +447,11 @@
       project.
     </li>
     <li>
+      <strong>Find a problem.</strong> Click beside a line number of a Lua file to add a log point, which
+      writes a message each time that line runs. Open Debugger to see your log points, the values that an
+      error left, and to run a line of Lua in your project.
+    </li>
+    <li>
       <strong>Try different screen sizes.</strong> Use the phone, tablet and desktop buttons. Rotate turns the
       preview sideways; Fit fills the space. Hide the console for more room.
     </li>
@@ -401,7 +476,7 @@
   </ol>
   <p class="pg-help-note">
     This playground runs Haylen projects written in Lua, with the web part of their plugins. To run C++ code
-    or the other parts of plugins, use Haylen on your computer.
+    or the parts of plugins for other systems, use Haylen on your computer.
   </p>
   <div class="pg-help-build">
     <p>Last built <time id="build-time" datetime="{{BUILD_TIME_ISO}}">{{BUILD_TIME_UTC}}</time></p>

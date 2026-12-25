@@ -19,7 +19,7 @@ export class PlayerBridge {
     this.frame = document.createElement('iframe');
     this.frame.title = 'Haylen project preview';
     this.frame.id = 'runtime-frame';
-    this.frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    this.frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-pointer-lock');
     this.frame.allow = 'autoplay; fullscreen; clipboard-read; clipboard-write';
     this.frame.src = `./runtime#${this.session}`;
     container.append(this.frame);

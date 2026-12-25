@@ -67,6 +67,13 @@ export class ConsolePanel {
     return link;
   }
 
+  // A line with a log point ran, with the text of its message.
+  logPoint({ path, line, message }) {
+    const row = this.row('info');
+    row.append(this.place(path, line, `${path}:${line}`), document.createTextNode(` ${message}`));
+    this.append(row);
+  }
+
   // An error record of the player: what happened, where, and the frames of its stack.
   error(record) {
     const row = this.row('error');
