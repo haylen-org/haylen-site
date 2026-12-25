@@ -214,29 +214,37 @@ async function main() {
       buildEnv = { ...process.env, HAYLEN_KEYS_DIR: await createSampleKeys(engine, chosen) };
   }
 
+  // Every sample builds before the first failure ends the run, so one run names every sample to fix.
+  const failures = [];
   for (const sample of chosen) {
-    const app = await realpath(path.join(engine, 'samples', sample.path));
-    console.log(`\nBuilding ${sample.path}`);
-    // Python belongs to the upstream Haylen tooling. The website uses only Node.js.
-    const built = runHaylen(engine, ['app', 'build', app, '--target', 'web', '--config', options.config], {
-      env: buildEnv,
-      jobs,
-      json: true,
-      webRelease: options.config === 'Release',
-    });
-    const source = built?.product?.path;
-    if (typeof source !== 'string' || !path.isAbsolute(source) || !existsSync(source))
-      throw new Error(`Haylen reported no site folder for ${sample.path}`);
-    if (built.verification?.passed !== true)
-      throw new Error(`Haylen did not verify the web build of ${sample.path}`);
-    const destination = path.join(staging, sample.path);
-    await mkdir(path.dirname(destination), { recursive: true });
-    await cp(source, destination, { recursive: true, force: false, errorOnExist: true });
-    await compressDemo(destination);
-    await verifyDemo(destination);
-    manifest.samples[sample.path] = { available: true, name: sample.name };
-    console.log(`Verified ${sample.path}/index.html and WebAssembly assets`);
+    try {
+      const app = await realpath(path.join(engine, 'samples', sample.path));
+      console.log(`\nBuilding ${sample.path}`);
+      // Python belongs to the upstream Haylen tooling. The website uses only Node.js.
+      const built = runHaylen(engine, ['app', 'build', app, '--target', 'web', '--config', options.config], {
+        env: buildEnv,
+        jobs,
+        json: true,
+        webRelease: options.config === 'Release',
+      });
+      const source = built?.product?.path;
+      if (typeof source !== 'string' || !path.isAbsolute(source) || !existsSync(source))
+        throw new Error(`Haylen reported no site folder for ${sample.path}`);
+      if (built.verification?.passed !== true)
+        throw new Error(`Haylen did not verify the web build of ${sample.path}`);
+      const destination = path.join(staging, sample.path);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await cp(source, destination, { recursive: true, force: false, errorOnExist: true });
+      await compressDemo(destination);
+      await verifyDemo(destination);
+      manifest.samples[sample.path] = { available: true, name: sample.name };
+      console.log(`Verified ${sample.path}/index.html and WebAssembly assets`);
+    } catch (error) {
+      failures.push(`${sample.path}: ${error.message}`);
+      console.error(failures.at(-1));
+    }
   }
+  if (failures.length) throw new Error(`${failures.length} samples failed.\n${failures.join('\n')}`);
   await writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   await rename(staging, output);
   console.log(`\nWebAssembly builds ready: ${chosen.length}/${chosen.length}`);

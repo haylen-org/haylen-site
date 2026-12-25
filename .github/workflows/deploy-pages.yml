@@ -2,11 +2,17 @@ name: Publish
 
 on:
   workflow_dispatch:
+    inputs:
+      sdks:
+        description: The ID of a run of the last three days whose SDKs to install, when Haylen changed nothing in its engine folder since. Empty compiles them.
+        type: string
+        default: ''
   push:
     branches: [main]
   pull_request:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -84,7 +90,7 @@ jobs:
   sdk:
     name: ${{ matrix.name }}
     needs: verify
-    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true'
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks
     # The engine needs the Clang of the newest Ubuntu, as its own workflows do.
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -131,7 +137,9 @@ jobs:
   publish:
     name: Deploy
     needs: [verify, sdk]
-    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true'
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' &&
+      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && inputs.sdks != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
@@ -169,6 +177,8 @@ jobs:
           pattern: '*-release'
           path: sdks
           merge-multiple: true
+          run-id: ${{ inputs.sdks || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Install SDKs
         run: |
