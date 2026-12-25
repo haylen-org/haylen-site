@@ -85,10 +85,14 @@ export function runHaylen(engine, args, { env = process.env, jobs, webRelease = 
 }
 
 function parseArguments(args) {
-  const options = { engineDir: null, jobs: 3, config: 'Release', only: [] };
+  const options = { engineDir: null, jobs: 3, config: 'Release', only: [], installedSdks: false };
   const names = { '--engine-dir': 'engineDir', '--jobs': 'jobs', '--config': 'config', '--only': 'only' };
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
+    if (key === '--installed-sdks') {
+      options.installedSdks = true;
+      continue;
+    }
     if (!(key in names) || !args[i + 1]) throw new Error(`Unknown or incomplete argument: ${key}`);
     const value = args[++i];
     if (key === '--only') options.only.push(value);
@@ -167,6 +171,12 @@ async function createSampleKeys(engine, samples) {
   return keys;
 }
 
+function checkInstalledSdks(engine) {
+  for (const name of ['web-release', 'desktop-release'])
+    if (!existsSync(path.join(engine, 'build/sdk', name, 'haylen-sdk.json')))
+      throw new Error(`The Haylen SDK ${name} is not installed in ${engine}.`);
+}
+
 async function main() {
   const options = parseArguments(process.argv.slice(2));
   const engine = await realpath(options.engineDir);
@@ -192,12 +202,14 @@ async function main() {
 
   // Apps never compile the engine. The web SDK carries the player and the Emscripten
   // package that release runtimes link, and protected releases need the content tool
-  // of the desktop SDK of this machine.
+  // of the desktop SDK of this machine. With `--installed-sdks` both are already in the checkout.
   const jobs = options.jobs;
-  runHaylen(engine, ['sdk', 'build', '--target', 'web', '--config', 'Release'], { jobs });
+  if (options.installedSdks) checkInstalledSdks(engine);
+  else runHaylen(engine, ['sdk', 'build', '--target', 'web', '--config', 'Release'], { jobs });
   let buildEnv = process.env;
   if (options.config === 'Release') {
-    runHaylen(engine, ['sdk', 'build', '--target', desktopSdkTarget(), '--config', 'Release'], { jobs });
+    if (!options.installedSdks)
+      runHaylen(engine, ['sdk', 'build', '--target', desktopSdkTarget(), '--config', 'Release'], { jobs });
     if (!process.env.HAYLEN_KEYS_DIR)
       buildEnv = { ...process.env, HAYLEN_KEYS_DIR: await createSampleKeys(engine, chosen) };
   }

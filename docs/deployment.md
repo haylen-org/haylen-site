@@ -100,7 +100,7 @@ Configure these values in the website's GitHub repository:
 
 Push to `main` or run **Publish** manually. Pull requests check out the samples of Haylen `main`, stage the examples and run the page-opening smoke checks without production uploads. Production validates configuration, checks out Haylen `main`, compiles every sample, stages the editable player and the examples, validates the complete static output and uploads **all of `dist/` once**. It does not run games or native browser tests. Publication requires `CLOUDFLARE_PAGES_PROJECT`; missing credentials, a failed build, missing artifacts or exceeded hosting limits stop the upload.
 
-The workflow keeps **Verify** and **Deploy** in one file. The actions under `.github/actions/` prepare Node and npm, configure Ubuntu mirrors, and install the Haylen toolchain.
+The workflow keeps every job in one file. **Verify** checks the site and names the commit of Haylen that the run builds. **Web SDK** and **Desktop SDK** compile the engine at the same time, on the newest Ubuntu, whose Clang the engine needs. **Deploy** installs both SDKs, compiles the samples with `--installed-sdks` and publishes, so a failed Deploy runs again without compiling the engine. The actions under `.github/actions/` prepare Node and npm, configure Ubuntu mirrors, and install the Haylen toolchain.
 
 The manifest records the checked-out engine commit in CI. `main` intentionally tracks the latest engine; upstream API changes can require maintenance. Compilation and static validation do not prove native startup or gameplay. Screenshots from the basic website/editor checks are retained as workflow artifacts.
 

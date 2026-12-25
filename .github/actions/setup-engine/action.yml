@@ -1,6 +1,11 @@
 name: Setup Engine
 description: Check out Haylen and prepare the toolchain for the web and desktop SDKs.
 
+inputs:
+  revision:
+    description: The commit of Haylen that every job of the run builds.
+    required: true
+
 runs:
   using: composite
   steps:
@@ -8,7 +13,7 @@ runs:
       uses: actions/checkout@v4
       with:
         repository: haylen-org/haylen
-        ref: main
+        ref: ${{ inputs.revision }}
         path: haylen-engine
 
     - name: Setup Python

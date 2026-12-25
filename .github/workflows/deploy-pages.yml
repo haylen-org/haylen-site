@@ -21,6 +21,7 @@ jobs:
 
     outputs:
       publish: ${{ steps.publication.outputs.enabled }}
+      engine: ${{ steps.engine.outputs.revision }}
 
     steps:
       - name: Checkout
@@ -39,6 +40,10 @@ jobs:
           ref: main
           path: haylen-engine
           sparse-checkout: samples
+
+      - name: Engine Revision
+        id: engine
+        run: echo "revision=$(git -C haylen-engine rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Stage Examples
         run: npm run playground:examples -- --engine-dir ./haylen-engine
@@ -76,12 +81,59 @@ jobs:
           path: .cache/browser-results
           retention-days: 14
 
-  publish:
-    name: Deploy
+  sdk:
+    name: ${{ matrix.name }}
     needs: verify
     if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # The engine needs the Clang of the newest Ubuntu, as its own workflows do.
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Web SDK
+            target: web
+            folder: web-release
+          - name: Desktop SDK
+            target: linux
+            folder: desktop-release
+
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/haylen-engine/.cache/cpm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Engine
+        uses: ./.github/actions/setup-engine
+        with:
+          revision: ${{ needs.verify.outputs.engine }}
+
+      - name: Build SDK
+        working-directory: haylen-engine
+        run: uv run --frozen haylen --verbose --jobs 4 sdk build --target ${{ matrix.target }} --config Release
+
+      # The archive keeps the permissions of the tools, which an artifact drops.
+      - name: Pack SDK
+        run: tar --zstd -cf ${{ matrix.folder }}.tar.zst -C haylen-engine/build/sdk ${{ matrix.folder }}
+
+      - name: SDK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.folder }}
+          path: ${{ matrix.folder }}.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    name: Deploy
+    needs: [verify, sdk]
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
 
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/haylen-engine/.cache/cpm
@@ -108,9 +160,26 @@ jobs:
 
       - name: Setup Engine
         uses: ./.github/actions/setup-engine
+        with:
+          revision: ${{ needs.verify.outputs.engine }}
+
+      - name: Download SDKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*-release'
+          path: sdks
+          merge-multiple: true
+
+      - name: Install SDKs
+        run: |
+          mkdir -p haylen-engine/build/sdk
+          for archive in sdks/*.tar.zst; do
+            tar --zstd -xf "$archive" -C haylen-engine/build/sdk
+            rm "$archive"
+          done
 
       - name: Compile Demos
-        run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 3
+        run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 4 --installed-sdks
 
       - name: Stage Player
         run: npm run playground:runtime -- --engine-dir ./haylen-engine
