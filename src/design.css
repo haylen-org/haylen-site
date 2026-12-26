@@ -663,6 +663,72 @@ code {
   gap: 12px;
   margin-top: 24px;
 }
+.store-banner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 28px;
+  margin-bottom: 60px;
+  padding: 30px 34px;
+  background: linear-gradient(100deg, #4965ff33, #b39aff1f 55%, #f5419126), var(--surface);
+  border: 1px solid #4b5676;
+  border-radius: 18px;
+}
+.store-icon {
+  width: 88px;
+  height: 88px;
+  padding: 14px;
+  object-fit: contain;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.store-banner h2 {
+  font-size: clamp(24px, 3vw, 32px);
+}
+.store-banner p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.store-badges a {
+  border-radius: 8px;
+}
+.store-badges a:hover {
+  opacity: 0.85;
+}
+.store-badges img {
+  width: auto;
+  height: 52px;
+}
+.store-notice {
+  margin-top: 28px;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 1080px) {
+  .store-banner {
+    grid-template-columns: auto 1fr;
+  }
+  .store-badges {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 600px) {
+  .store-banner {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 28px 20px;
+    text-align: center;
+  }
+  .store-badges {
+    justify-content: center;
+  }
+}
 .runner-policy {
   max-width: 780px;
 }

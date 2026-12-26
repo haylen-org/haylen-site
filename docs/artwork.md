@@ -15,6 +15,8 @@ The Web demos images are real browser captures of the corresponding Haylen WebAs
 
 The Playground examples are Haylen's own samples, packed unchanged from the engine checkout with the art, fonts and license files of each sample. The site copies none of their art.
 
+The store badges in `src/public/assets/stores/` are the official ones of Apple and Google, unchanged besides the clear margin of the Google Play file, and link to the store pages of Haylen Runner from its page.
+
 UI icons use [Lucide Static](https://lucide.dev/guide/static), distributed under the ISC license. Platform and GitHub marks use [Font Awesome Free Brands](https://github.com/FortAwesome/Font-Awesome), with its package license retained. `scripts/icons.mjs` embeds only selected icons as inline SVG during the Node build; no icon font, CDN or icon-library JavaScript is loaded by the browser. License notices are included in `dist/licenses/`.
 
 The hero is authored HTML, SVG and CSS. Its orbital paths, light trails and halos frame the unchanged, static official symbol. Ambient lights drift slowly and the orbits rotate continuously. The same CSS animations pause offscreen or in hidden tabs and resume when the hero becomes visible, including after history navigation. It has no animation controls, animation library, raster animation or WebGL context. The scene stays static with reduced motion or without JavaScript. The social preview is a 1200 × 630 browser capture of the Home hero, with the layout fitted to that share-card size and motion stopped. The unchanged Haylen MIT license is distributed at `src/public/licenses/haylen.txt`.
