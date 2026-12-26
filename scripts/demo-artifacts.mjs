@@ -2,6 +2,7 @@ import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 export const samplePathPattern = /^(?:(?:apps|games|xr|cpp)\/[a-z0-9-]+|tests)$/;
@@ -64,6 +65,28 @@ export async function verifyDemo(directory) {
   if (!modules) throw new Error(`No WebAssembly module in ${directory}`);
 }
 
+const transparentBackground = '<style>html,body{background:#111827!important}</style>';
+
+// Upstream names every file of a release by an address with the digest of its content. The site
+// ships the module compressed and changes `config.json`, so both take an address of their own.
+async function writeAddresses(directory, config) {
+  const address = (name, bytes) =>
+    `${name}?v=${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`;
+  if (config.addresses) {
+    const module = await readFile(path.join(directory, compressedWasmFile));
+    delete config.addresses[wasmFile];
+    config.addresses[compressedWasmFile] = address(compressedWasmFile, module);
+  }
+  const text = JSON.stringify(config, null, 2) + '\n';
+  await writeFile(path.join(directory, 'config.json'), text);
+
+  const index = path.join(directory, 'index.html');
+  const html = await readFile(index, 'utf8');
+  const reference = /data-config="config\.json(?:\?v=[a-f0-9]+)?"/;
+  if (!reference.test(html)) throw new Error(`The page of the demo names no config.json: ${index}`);
+  await writeFile(index, html.replace(reference, `data-config="${address('config.json', text)}"`));
+}
+
 // Every Haylen web site, Lua or C++, has the upstream loader and its `config.json`. The
 // runtime would stream content shards by byte range, but Cloudflare Pages answers ranges
 // of uncached `.hpak` files with the whole file, which the runtime refuses. So the loader
@@ -91,14 +114,14 @@ export async function prepareStaticDemo(directory) {
       if (!files.includes(name))
         throw new Error(`Incomplete Haylen protected release: ${directory} (${name})`);
     config.release.files = files.sort();
-    await writeFile(filename, JSON.stringify(config, null, 2) + '\n');
   }
+  await writeAddresses(directory, config);
   if (config.transparent) {
     const index = path.join(directory, 'index.html');
     const html = await readFile(index, 'utf8');
     await writeFile(
       index,
-      html.replace('</head>', '<style>html,body{background:#111827!important}</style></head>'),
+      html.replace(transparentBackground, '').replace('</head>', `${transparentBackground}</head>`),
     );
   }
 }

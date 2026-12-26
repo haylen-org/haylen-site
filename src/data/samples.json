@@ -128,6 +128,7 @@
     "category": "C++",
     "description": "A C++ project that draws a 3D scene and adds an effect of its own that makes the picture look like an old television.",
     "cover": "engine",
+    "image": "cpp-retro-screen-preview.png",
     "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
   }
 ]

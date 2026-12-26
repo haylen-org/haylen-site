@@ -7,6 +7,10 @@ on:
         description: The ID of a run of the last three days whose SDKs to install, when Haylen changed nothing in its engine folder since. Empty compiles them.
         type: string
         default: ''
+      site:
+        description: The ID of a run whose compiled samples and player to publish again, for a change of the site alone. Empty compiles them.
+        type: string
+        default: ''
   push:
     branches: [main]
   pull_request:
@@ -90,7 +94,7 @@ jobs:
   sdk:
     name: ${{ matrix.name }}
     needs: verify
-    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks && !inputs.site
     # The engine needs the Clang of the newest Ubuntu, as its own workflows do.
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -139,7 +143,7 @@ jobs:
     needs: [verify, sdk]
     if: >-
       !cancelled() && github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' &&
-      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && inputs.sdks != ''))
+      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && (inputs.sdks != '' || inputs.site != '')))
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
@@ -167,11 +171,26 @@ jobs:
         uses: ./.github/actions/setup-site
 
       - name: Setup Engine
+        if: ${{ !inputs.site }}
         uses: ./.github/actions/setup-engine
         with:
           revision: ${{ needs.verify.outputs.engine }}
 
+      - name: Download Site
+        if: inputs.site
+        uses: actions/download-artifact@v4
+        with:
+          name: haylen-static-site-with-wasm
+          path: published
+          run-id: ${{ inputs.site }}
+          github-token: ${{ github.token }}
+
+      - name: Restore Site
+        if: inputs.site
+        run: npm run site:restore -- published && rm -r published
+
       - name: Download SDKs
+        if: ${{ !inputs.site }}
         uses: actions/download-artifact@v4
         with:
           pattern: '*-release'
@@ -181,6 +200,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Install SDKs
+        if: ${{ !inputs.site }}
         run: |
           mkdir -p haylen-engine/build/sdk
           for archive in sdks/*.tar.zst; do
@@ -189,12 +209,15 @@ jobs:
           done
 
       - name: Compile Demos
+        if: ${{ !inputs.site }}
         run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 4 --installed-sdks
 
       - name: Stage Player
+        if: ${{ !inputs.site }}
         run: npm run playground:runtime -- --engine-dir ./haylen-engine
 
       - name: Stage Examples
+        if: ${{ !inputs.site }}
         run: npm run playground:examples -- --engine-dir ./haylen-engine
 
       - name: Build
