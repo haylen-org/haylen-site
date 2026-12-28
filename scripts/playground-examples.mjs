@@ -96,7 +96,8 @@ function webFiles(manifest) {
 }
 
 // Copies the package of every example from the samples of a Haylen checkout into
-// `.cache/playground-examples/`, after checking that the Playground can hold it.
+// `.cache/playground-examples/`, after checking that the Playground can hold it, with the guide
+// that an AI reads before it writes an app.
 export async function stageExamples(engine, target = examplesSource) {
   if (!existsSync(path.join(engine, '.git')) || !existsSync(path.join(engine, 'samples')))
     throw new Error(`Not a Git checkout of Haylen with its samples: ${engine}`);
@@ -133,6 +134,10 @@ export async function stageExamples(engine, target = examplesSource) {
     }
     examples.push(sample.path);
   }
+
+  const guide = path.join(engine, 'docs/llms.txt');
+  if (!existsSync(guide)) throw new Error('The Haylen checkout has no docs/llms.txt, the guide for an AI.');
+  await cp(guide, path.join(staging, 'llms.txt'));
 
   const revision = git(engine, ['rev-parse', 'HEAD']).trim();
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid engine revision');
@@ -176,6 +181,7 @@ export async function buildPlaygroundExamples(dist, origin, samples, playerRevis
     throw new Error(
       'The Playground player and its examples come from different Haylen revisions. Stage both from the same checkout.',
     );
+  await cp(path.join(examplesSource, 'llms.txt'), path.join(dist, 'llms.txt'));
   const codes = path.join(dist, 'playground/example-codes');
   const projects = [];
   for (const sample of exampleSamples(samples)) {

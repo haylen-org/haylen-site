@@ -49,7 +49,9 @@ jobs:
           repository: haylen-org/haylen
           ref: main
           path: haylen-engine
-          sparse-checkout: samples
+          sparse-checkout: |
+            docs
+            samples
 
       - name: Engine Revision
         id: engine

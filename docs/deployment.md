@@ -58,6 +58,7 @@ dist/
     example-codes/
     runtime/
     sw.js
+  llms.txt
   examples/
     games/tiny-island.zip
     apps/photo-social.zip
@@ -139,7 +140,7 @@ The command copies each example from the samples of a Git checkout of Haylen int
 
 A sample becomes an example unless its catalogue entry has a `playgroundExclusion` with the reason. The C++ samples are left out because C++ apps need the Haylen toolchain to compile. The test project is left out because it holds more than 1,500 files and folders, past the 1,000 that a Playground project can hold. They all stay in Web demos. The command fails on a C++ app or a sample past the project limits that has no exclusion, so no sample is left out in silence. `playgroundDefault` marks the example of new workspaces, Haylen Photos. Existing saved projects are restored unchanged.
 
-The build packs each example into `/examples/<category>/<sample>.zip`, such as `/examples/games/tiny-island.zip`, and writes its QR code and the catalogue of the Examples menu. The menu shows each example with its Web demos picture. Loading an example downloads that ZIP and checks it like an imported ZIP. Switching projects confirms replacement and preserves a chance to export the current files first.
+The build packs each example into `/examples/<category>/<sample>.zip`, such as `/examples/games/tiny-island.zip`, and writes its QR code and the catalogue of the Examples menu. The same staging takes `docs/llms.txt` of the engine, the short guide for an AI that writes Haylen apps, which the site serves at `/llms.txt`. The menu shows each example with its Web demos picture. Loading an example downloads that ZIP and checks it like an imported ZIP. Switching projects confirms replacement and preserves a chance to export the current files first.
 
 Each example has a **QR code** button. Open **Scan a QR code** in Haylen Runner and scan the dialog to open the example on your device. The code encodes the canonical HTTPS address of the project ZIP. **Download ZIP** in the dialog downloads the same project. **Copy ZIP URL** on each example copies that same canonical address to the clipboard, so it can be pasted into Haylen Runner or shared, and the button shows **Copied** for two seconds.
 

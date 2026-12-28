@@ -30,6 +30,7 @@ export async function restoreSite(published) {
     }
     examples.push(example);
   }
+  await cp(path.join(published, 'llms.txt'), path.join(examplesSource, 'llms.txt'));
   const { engineRevision } = JSON.parse(await readFile(path.join(cache, 'web-player/manifest.json'), 'utf8'));
   await writeFile(
     path.join(examplesSource, 'manifest.json'),
