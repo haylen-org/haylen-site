@@ -24,12 +24,12 @@
     "image": "games-lantern-cove-preview.png"
   },
   {
-    "path": "games/raft-rumble",
-    "name": "Haylen Raft",
+    "path": "games/sky-arena",
+    "name": "Haylen Aces",
     "category": "Games",
-    "description": "A party brawl on a raft, where animals in swim rings push each other into the water. Play against bots or with friends through an invite code.",
+    "description": "A game of planes seen from above, over a sea of islands. Fight up to 48 pilots in the arena, duel one player or fly with friends through an invite code.",
     "cover": "engine",
-    "image": "games-raft-rumble-preview.png"
+    "image": "games-sky-arena-preview.png"
   },
   {
     "path": "games/taskbar-quest",
@@ -51,7 +51,7 @@
     "path": "apps/smart-home",
     "name": "Haylen Home",
     "category": "Apps",
-    "description": "A wall panel with selectable energy charts, weather, a two-tone thermostat, room lighting, security, scenes and an audio player.",
+    "description": "A wall panel for a home with a thermostat, an energy chart that compares the days, room lighting, security, scenes and an audio player.",
     "cover": "home",
     "image": "apps-smart-home-preview.png"
   },
@@ -64,14 +64,6 @@
     "image": "apps-music-streaming-preview.png"
   },
   {
-    "path": "apps/online-store",
-    "name": "Haylen Store",
-    "category": "Apps",
-    "description": "A shopping app with product pages, categories and a cart interface.",
-    "cover": "store",
-    "image": "apps-online-store-preview.png"
-  },
-  {
     "path": "apps/photo-social",
     "name": "Haylen Photos",
     "category": "Apps",
@@ -79,14 +71,6 @@
     "cover": "photo",
     "image": "apps-photo-social-preview.png",
     "playgroundDefault": true
-  },
-  {
-    "path": "apps/product-configurator",
-    "name": "Haylen Configurator",
-    "category": "Apps",
-    "description": "A 3D showroom for a lounge chair. Turn around it, choose its fabrics and finishes, and review the order.",
-    "cover": "engine",
-    "image": "apps-product-configurator-preview.png"
   },
   {
     "path": "apps/ride-hailing",
@@ -97,12 +81,12 @@
     "image": "apps-ride-hailing-preview.png"
   },
   {
-    "path": "xr/sculpture-gallery",
-    "name": "Haylen Gallery",
+    "path": "xr/tabletop-island",
+    "name": "Haylen Atoll",
     "category": "XR",
-    "description": "A sunny gallery with four moving sculptures. Walk through it on a screen, or visit it with a headset.",
+    "description": "A small living island on a table. Raise the land, make it rain and plant seeds, and animals move in. Use your hands in a headset, or a mouse, a finger or a gamepad on a screen.",
     "cover": "engine",
-    "image": "xr-sculpture-gallery-preview.png"
+    "image": "xr-tabletop-island-preview.png"
   },
   {
     "path": "tests",
@@ -120,15 +104,6 @@
     "description": "A C++ project that uses Haylen to draw its logo, text and an animated orbit.",
     "cover": "cpp",
     "image": "cpp-embedding-preview.png",
-    "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
-  },
-  {
-    "path": "cpp/retro-screen",
-    "name": "Haylen Retro",
-    "category": "C++",
-    "description": "A C++ project that draws a 3D scene and adds an effect of its own that makes the picture look like an old television.",
-    "cover": "engine",
-    "image": "cpp-retro-screen-preview.png",
     "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
   }
 ]

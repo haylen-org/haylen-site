@@ -74,7 +74,6 @@ dist/
     games/tiny-island/index.html
     games/taskbar-quest/index.html
     apps/music-streaming/index.html
-    apps/online-store/index.html
     apps/photo-social/index.html
     apps/ride-hailing/index.html
     apps/car-dashboard/index.html
