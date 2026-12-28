@@ -105,5 +105,14 @@
     "cover": "cpp",
     "image": "cpp-embedding-preview.png",
     "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
+  },
+  {
+    "path": "cpp/marble-isles",
+    "name": "Haylen Marble",
+    "category": "C++",
+    "description": "A 3D game written in C++. Roll a glass marble over four courses of floating islands, collect the coins and reach the gate. It takes a keyboard, touch or a gamepad.",
+    "cover": "engine",
+    "image": "cpp-marble-isles-preview.png",
+    "playgroundExclusion": "C++ apps compile with the Haylen toolchain, so the Lua player of the Playground cannot run them."
   }
 ]
