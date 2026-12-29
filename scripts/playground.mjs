@@ -25,7 +25,7 @@ async function publishPlayer(source, target) {
   return manifest.engineRevision;
 }
 
-export async function buildPlayground(root, dist, origin, samples) {
+export async function buildPlayground(root, dist, origin, samples, pictures) {
   const source = path.join(root, '.cache/web-player');
   const dynamicSource = path.join(root, '.cache/web-player-dynamic');
   const available = existsSync(source);
@@ -62,7 +62,7 @@ export async function buildPlayground(root, dist, origin, samples) {
       }),
     ),
   );
-  const examples = await buildPlaygroundExamples(dist, origin, samples, playerRevision);
+  const examples = await buildPlaygroundExamples(dist, origin, samples, pictures, playerRevision);
   // Keep MIT notices with the static bundle, including transitive editor packages.
   const packages = [
     ...new Set(

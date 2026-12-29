@@ -55,6 +55,7 @@ The README is a short project presentation, with the official mark and useful pr
 | `src/public/licenses/`               | Source asset license notices copied into the public output.                                                                    |
 | `scripts/build.mjs`                  | Catalogue validation, static HTML rendering, native folder injection, icon/license rendering, CSS build and deployment limits. |
 | `scripts/icons.mjs`                  | Build-time Lucide and Font Awesome SVG rendering. No icon-library browser runtime.                                             |
+| `scripts/picture-addresses.mjs`      | The addresses of the sample previews and the social cover, which carry the hash of their content.                              |
 | `scripts/seo.mjs`                    | HTTPS-origin validation, canonical URLs, structured data and sitemap generation.                                               |
 | `scripts/build-web-demos.mjs`        | Upstream sample discovery, engine SDKs and orchestration of the real Haylen command line.                                      |
 | `scripts/demo-artifacts.mjs`         | File traversal, WASM packaging, full validation and static-host preload integration.                                           |

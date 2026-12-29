@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadIconTokens } from './icons.mjs';
 import { pageSeo, sitemap, validateSite } from './seo.mjs';
+import { addressPictures, samplePicture } from './picture-addresses.mjs';
 import { buildPlayground, buildOfflineCache } from './playground.mjs';
 import {
   filesUnder,
@@ -94,11 +95,10 @@ function navLinks(page, prefix, mobile = false) {
   );
 }
 
-function sampleArt(sample, prefix) {
+function sampleArt(sample, pictures, prefix) {
   let graphic;
-  const image = sample.image;
-  if (image) {
-    graphic = `<img class="sample-capture" src="${prefix}assets/samples/${image}" alt="${escapeHtml(sample.name)} running in Haylen WebAssembly" width="1280" height="800" loading="lazy">`;
+  if (sample.image) {
+    graphic = `<img class="sample-capture" src="${prefix}${samplePicture(pictures, sample)}" alt="${escapeHtml(sample.name)} running in Haylen WebAssembly" width="1280" height="800" loading="lazy">`;
   } else if (sample.category === 'C++') {
     graphic = '<div class="cpp-cover" aria-hidden="true"><span>C++</span><small>C++ PROJECT</small></div>';
   } else {
@@ -118,14 +118,14 @@ function demoLink(sample, manifest, prefix) {
   return `https://github.com/haylen-org/haylen/tree/main/samples/${sample.path}`;
 }
 
-function card(sample, manifest, icons) {
+function card(sample, manifest, pictures, icons) {
   const live = manifest.samples[sample.path]?.available === true;
   const lookup = `${sample.name} ${sample.description} ${sample.category}`.toLocaleLowerCase('en-US');
   const run = live
     ? `<a class="play-link" href="${demoLink(sample, manifest, '../')}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(sample.name)} demo in a new tab">Open demo ${icons.ICON_EXTERNAL_LINK}</a>`
     : '<span class="play-placeholder">Web demo not available</span>';
   return `<article class="demo-card${live ? ' is-live' : ''}" data-category="${escapeHtml(sample.category.toLowerCase())}" data-search="${escapeHtml(lookup)}" data-demo="${sample.path}">
-    ${sampleArt(sample, '../')}
+    ${sampleArt(sample, pictures, '../')}
     <div class="demo-details"><div class="demo-meta"><span>${escapeHtml(sample.category.toUpperCase())}</span><span class="demo-state"><i></i>${live ? 'READY' : 'SOURCE CODE'}</span></div><h3>${escapeHtml(sample.name)}</h3><p>${escapeHtml(sample.description)}</p><div class="demo-actions">${run}<a class="source-link" href="https://github.com/haylen-org/haylen/tree/main/samples/${sample.path}" aria-label="View ${escapeHtml(sample.name)} source code">Source code ${icons.ICON_CODE}</a></div></div>
   </article>`;
 }
@@ -235,6 +235,7 @@ async function main() {
   await rm(dist, { force: true, recursive: true });
   await mkdir(dist, { recursive: true });
   await cp(path.join(root, 'src/public'), dist, { recursive: true });
+  const pictures = await addressPictures(dist, site.socialImage);
   await cp(path.join(root, 'node_modules/lucide-static/LICENSE'), path.join(dist, 'licenses/lucide.txt'));
   await cp(
     path.join(root, 'node_modules/@fortawesome/free-brands-svg-icons/LICENSE.txt'),
@@ -248,7 +249,7 @@ async function main() {
   );
   await writeFile(path.join(dist, 'sitemap.xml'), sitemap(site, pages));
   const manifest = await publishDemos(samples);
-  const playground = await buildPlayground(root, dist, site.url, samples);
+  const playground = await buildPlayground(root, dist, site.url, samples, pictures);
   const published = Object.keys(manifest.samples).length;
   const categories = ['all', ...new Set(samples.map((sample) => sample.category.toLowerCase()))];
   const categoryNames = {
@@ -274,10 +275,10 @@ async function main() {
     SAMPLE_COUNT: samples.length,
     PUBLISHED_COUNT: published,
     CATEGORY_FILTERS: filters,
-    DEMO_CARDS: samples.map((sample) => card(sample, manifest, icons)).join('\n'),
+    DEMO_CARDS: samples.map((sample) => card(sample, manifest, pictures, icons)).join('\n'),
     YEAR: new Date().getUTCFullYear(),
     SITE_NAME: escapeHtml(site.name),
-    SOCIAL_IMAGE: `${site.url}/${site.socialImage}`,
+    SOCIAL_IMAGE: `${site.url}/${pictures.get(site.socialImage)}`,
     SOCIAL_IMAGE_ALT: escapeHtml(site.socialImageAlt),
     SOCIAL_IMAGE_WIDTH: site.imageWidth,
     SOCIAL_IMAGE_HEIGHT: site.imageHeight,

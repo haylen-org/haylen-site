@@ -7,6 +7,7 @@ import { encodeQR } from 'qr';
 import { pack } from '../src/playground/archive.mjs';
 import { Project } from '../src/playground/project.mjs';
 import { filesUnder } from './demo-artifacts.mjs';
+import { samplePicture } from './picture-addresses.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const examplesSource = path.join(root, '.cache/playground-examples');
@@ -211,7 +212,7 @@ async function readStaged(samples) {
 // Writes the catalogue of the editor, the ZIP of every example under `/examples/` and its
 // QR code, all from the staged packages. The player and the examples must come from one
 // Haylen revision, since each sample is written for the player of its revision.
-export async function buildPlaygroundExamples(dist, origin, samples, playerRevision) {
+export async function buildPlaygroundExamples(dist, origin, samples, pictures, playerRevision) {
   const staged = await readStaged(samples);
   if (playerRevision && playerRevision !== staged.engineRevision)
     throw new Error(
@@ -239,7 +240,7 @@ export async function buildPlaygroundExamples(dist, origin, samples, playerRevis
       name: sample.name,
       category: sample.category,
       description: sample.description,
-      image: sample.image ? `/assets/samples/${sample.image}` : '/favicon.svg',
+      image: sample.image ? `/${samplePicture(pictures, sample)}` : '/favicon.svg',
       archive,
       qr: './' + qr,
       url,
