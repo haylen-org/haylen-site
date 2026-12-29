@@ -16,6 +16,18 @@ export async function restoreSite(published) {
     await cp(path.join(published, source), path.join(cache, name), { recursive: true });
   }
 
+  // A sample that left the catalogue since then stays out.
+  const catalogue = JSON.parse(await readFile(new URL('../src/data/samples.json', import.meta.url), 'utf8'));
+  const listed = new Set(catalogue.map((sample) => sample.path));
+  const demos = path.join(cache, 'web-demos');
+  const manifest = JSON.parse(await readFile(path.join(demos, 'manifest.json'), 'utf8'));
+  for (const sample of Object.keys(manifest.samples)) {
+    if (listed.has(sample)) continue;
+    delete manifest.samples[sample];
+    await rm(path.join(demos, sample), { recursive: true, force: true });
+  }
+  await writeFile(path.join(demos, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+
   await rm(examplesSource, { recursive: true, force: true });
   const archives = path.join(published, 'examples');
   const examples = [];

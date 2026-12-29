@@ -56,6 +56,11 @@ function validateSamples(samples) {
       if (typeof sample[property] !== 'string' || !sample[property].trim())
         throw new Error(`Missing ${property} for ${sample.path}`);
     }
+    if (
+      'arguments' in sample &&
+      (!Array.isArray(sample.arguments) || sample.arguments.some((argument) => typeof argument !== 'string'))
+    )
+      throw new Error(`arguments of ${sample.path} must be a list of texts`);
     if ('playgroundDefault' in sample && sample.playgroundDefault !== true)
       throw new Error(`playgroundDefault of ${sample.path} must be true or absent`);
     if (
@@ -103,7 +108,13 @@ function sampleArt(sample, prefix) {
 }
 
 function demoLink(sample, manifest, prefix) {
-  if (manifest.samples[sample.path]?.available) return `${prefix}web-demos/${sample.path}/index.html`;
+  if (manifest.samples[sample.path]?.available) {
+    // The page hands each `argument` of its address to the app as a launch argument.
+    const query = new URLSearchParams(
+      (sample.arguments ?? []).map((argument) => ['argument', argument]),
+    ).toString();
+    return `${prefix}web-demos/${sample.path}/index.html${query ? `?${escapeHtml(query)}` : ''}`;
+  }
   return `https://github.com/haylen-org/haylen/tree/main/samples/${sample.path}`;
 }
 
