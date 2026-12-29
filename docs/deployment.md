@@ -81,6 +81,7 @@ dist/
     apps/smart-home/index.html
     tests/index.html
     cpp/embedding/index.html
+    cpp/marble-isles/index.html
 ```
 
 Each demo directory also contains its actual WASM, loader, protected content, plugins and other generated assets. Haylen's runtime would stream content shards by byte range, but Cloudflare Pages answers ranges of uncached `.hpak` files with the whole file, which the runtime refuses. The site builder therefore lists every shard in the loader's `config.json`, so each sample downloads its whole release before it starts and never asks for a range. Demo buttons point **directly to that directory's `index.html`**, with the `arguments` of the sample's catalogue entry as `?argument=` in the address, which reach the app as launch arguments, and open a separate tab with `noopener noreferrer`, keeping the gallery open. No iframe, application server or client-side route is required.
