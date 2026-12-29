@@ -27,10 +27,9 @@
     "path": "games/sky-arena",
     "name": "Haylen Aces",
     "category": "Games",
-    "description": "A game of planes seen from above, over a sea of islands. Fight up to 48 pilots in the arena, duel one player or fly with friends through an invite code.",
+    "description": "A game of planes seen from above, over a sea of islands. Fight up to 48 pilots in the arena, duel one player or fly with friends through an invite code. On this page you fly against bots, since the other modes need a game server.",
     "cover": "engine",
-    "image": "games-sky-arena-preview.png",
-    "arguments": ["--mode", "arena", "--play", "practice"]
+    "image": "games-sky-arena-preview.png"
   },
   {
     "path": "games/taskbar-quest",
