@@ -1,0 +1,54 @@
+name: Install SDKs
+description: Install the web SDK and the desktop SDK into the checkout of Haylen, from a run of this workflow or from a run of the CI of Haylen.
+
+inputs:
+  run:
+    description: The run of this workflow that compiled the SDKs.
+    required: true
+  engine-run:
+    description: The run of the workflow CI of Haylen that compiled them instead.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Download SDKs
+      if: inputs.engine-run == ''
+      uses: actions/download-artifact@v4
+      with:
+        pattern: '*-release'
+        path: sdks
+        merge-multiple: true
+        run-id: ${{ inputs.run }}
+        github-token: ${{ github.token }}
+
+    - name: Unpack SDKs
+      if: inputs.engine-run == ''
+      shell: bash
+      run: |
+        mkdir -p haylen-engine/build/sdk
+        for archive in sdks/*.tar.zst; do
+          tar --zstd -xf "$archive" -C haylen-engine/build/sdk
+          rm "$archive"
+        done
+
+    # The CI of Haylen packs each SDK with its path from the root of the engine.
+    - name: Download Engine SDKs
+      if: inputs.engine-run != ''
+      uses: actions/download-artifact@v4
+      with:
+        pattern: '{linux,web}-sdk'
+        path: sdks
+        merge-multiple: true
+        repository: haylen-org/haylen
+        run-id: ${{ inputs.engine-run }}
+        github-token: ${{ github.token }}
+
+    - name: Unpack Engine SDKs
+      if: inputs.engine-run != ''
+      shell: bash
+      run: |
+        for archive in sdks/*.tar; do
+          tar -xf "$archive" -C haylen-engine
+          rm "$archive"
+        done

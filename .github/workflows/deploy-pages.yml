@@ -7,6 +7,10 @@ on:
         description: The ID of a run of the last three days whose SDKs to install, when Haylen changed nothing in its engine folder since. Empty compiles them.
         type: string
         default: ''
+      engine:
+        description: The ID of a run of the workflow CI of Haylen of the last day. Installs the web SDK and the Linux SDK that it built and takes its commit. Empty compiles them.
+        type: string
+        default: ''
       demos:
         description: The ID of a run of the last three days that compiled its samples and failed later. Publishes them with the SDKs and the Haylen commit of that run. Empty compiles them.
         type: string
@@ -15,6 +19,10 @@ on:
         description: The ID of a run whose compiled samples and player to publish again, for a change of the site alone. Empty compiles them.
         type: string
         default: ''
+      rehearsal:
+        description: Does everything but the deployment, which a run on another branch than main never does either.
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -47,11 +55,23 @@ jobs:
       - name: Format
         run: npm run format:check
 
+      - name: Engine Commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.engine }}
+        run: |
+          ref=main
+          if [ -n "$RUN" ]; then
+            ref=$(gh api "repos/haylen-org/haylen/actions/runs/$RUN" --jq .head_sha)
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Checkout Haylen
         uses: actions/checkout@v4
         with:
           repository: haylen-org/haylen
-          ref: main
+          ref: ${{ steps.commit.outputs.ref }}
           path: haylen-engine
           sparse-checkout: |
             docs
@@ -100,7 +120,7 @@ jobs:
   sdk:
     name: ${{ matrix.name }}
     needs: verify
-    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks && !inputs.demos && !inputs.site
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.engine && !inputs.sdks && !inputs.demos && !inputs.site
     # The engine needs the Clang of the newest Ubuntu, as its own workflows do.
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -144,12 +164,64 @@ jobs:
           compression-level: 0
           retention-days: 3
 
-  publish:
-    name: Deploy
+  demos:
+    name: Samples ${{ matrix.part }}
     needs: [verify, sdk]
     if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.demos && !inputs.site &&
+      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && (inputs.sdks != '' || inputs.engine != '')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7]
+
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/haylen-engine/.cache/cpm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Site
+        uses: ./.github/actions/setup-site
+
+      - name: Setup Engine
+        uses: ./.github/actions/setup-engine
+        with:
+          revision: ${{ needs.verify.outputs.engine }}
+
+      - name: Install SDKs
+        uses: ./.github/actions/install-sdks
+        with:
+          run: ${{ inputs.sdks || github.run_id }}
+          engine-run: ${{ inputs.engine }}
+
+      - name: Compile Samples
+        run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 4 --installed-sdks --part ${{ matrix.part }}/7
+
+      # The examples need the shaders that the samples compiled, which the site folders hold packed.
+      - name: Pack Samples
+        run: |
+          find haylen-engine/build/apps -path '*/imported/content/shaders/*' -name '*.shader' > shaders.txt
+          tar --zstd -cf samples-${{ matrix.part }}.tar.zst -T shaders.txt .cache/web-demos
+
+      - name: Samples Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-demos-${{ matrix.part }}
+          path: samples-${{ matrix.part }}.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    name: Deploy
+    needs: [verify, sdk, demos]
+    if: >-
       !cancelled() && github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' &&
-      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && (inputs.sdks != '' || inputs.demos != '' || inputs.site != '')))
+      (needs.demos.result == 'success' || (needs.demos.result == 'skipped' && (inputs.demos != '' || inputs.site != '')))
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
@@ -177,28 +249,39 @@ jobs:
         uses: ./.github/actions/setup-site
 
       - name: Download Demos
-        if: ${{ inputs.demos && !inputs.site }}
+        if: ${{ !inputs.site }}
         uses: actions/download-artifact@v4
         with:
-          name: compiled-demos
+          pattern: compiled-demos-*
           path: demos
-          run-id: ${{ inputs.demos }}
+          merge-multiple: true
+          run-id: ${{ inputs.demos || github.run_id }}
           github-token: ${{ github.token }}
+
+      - name: Unpack Demos
+        if: ${{ !inputs.site }}
+        run: |
+          for archive in demos/*.tar.zst; do
+            folder=${archive%.tar.zst}
+            mkdir "$folder"
+            tar --zstd -xf "$archive" -C "$folder"
+            rm "$archive"
+          done
+          npm run demos:join -- demos/*/.cache/web-demos
 
       # The player and the examples come from the commit that compiled the samples.
       - name: Demos Revision
         id: demos
-        if: ${{ inputs.demos && !inputs.site }}
+        if: ${{ !inputs.site }}
         run: |
-          tar --zstd -xf demos/compiled-demos.tar.zst -C demos .cache/web-demos/manifest.json
-          revision=$(jq -er .engineRevision demos/.cache/web-demos/manifest.json)
+          revision=$(jq -er .engineRevision .cache/web-demos/manifest.json)
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Setup Engine
         if: ${{ !inputs.site }}
         uses: ./.github/actions/setup-engine
         with:
-          revision: ${{ steps.demos.outputs.revision || needs.verify.outputs.engine }}
+          revision: ${{ steps.demos.outputs.revision }}
 
       - name: Download Site
         if: inputs.site
@@ -213,48 +296,21 @@ jobs:
         if: inputs.site
         run: npm run site:restore -- published && rm -r published
 
-      - name: Download SDKs
-        if: ${{ !inputs.site }}
-        uses: actions/download-artifact@v4
-        with:
-          pattern: '*-release'
-          path: sdks
-          merge-multiple: true
-          run-id: ${{ inputs.sdks || inputs.demos || github.run_id }}
-          github-token: ${{ github.token }}
-
       - name: Install SDKs
         if: ${{ !inputs.site }}
-        run: |
-          mkdir -p haylen-engine/build/sdk
-          for archive in sdks/*.tar.zst; do
-            tar --zstd -xf "$archive" -C haylen-engine/build/sdk
-            rm "$archive"
-          done
-
-      - name: Install Demos
-        if: ${{ inputs.demos && !inputs.site }}
-        run: tar --zstd -xf demos/compiled-demos.tar.zst && rm -r demos
-
-      - name: Compile Demos
-        if: ${{ !inputs.demos && !inputs.site }}
-        run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 4 --installed-sdks
-
-      # The examples need the shaders that the samples compiled, which the site folders hold packed.
-      - name: Pack Demos
-        if: ${{ !inputs.demos && !inputs.site }}
-        run: |
-          find haylen-engine/build/apps -path '*/imported/content/shaders/*' -name '*.shader' > shaders.txt
-          tar --zstd -cf compiled-demos.tar.zst -T shaders.txt .cache/web-demos
-
-      - name: Demos Artifact
-        if: ${{ !inputs.demos && !inputs.site }}
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/install-sdks
         with:
-          name: compiled-demos
-          path: compiled-demos.tar.zst
-          compression-level: 0
-          retention-days: 3
+          run: ${{ inputs.sdks || inputs.demos || github.run_id }}
+          engine-run: ${{ inputs.engine }}
+
+      # The examples read the shaders beside the samples of the checkout that compiled them.
+      - name: Install Shaders
+        if: ${{ !inputs.site }}
+        run: |
+          for folder in demos/*/haylen-engine; do
+            cp -R "$folder/." haylen-engine/
+          done
+          rm -r demos
 
       - name: Stage Player
         if: ${{ !inputs.site }}
@@ -275,6 +331,7 @@ jobs:
           retention-days: 7
 
       - name: Deploy Pages
+        if: ${{ !inputs.rehearsal && github.ref == 'refs/heads/main' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

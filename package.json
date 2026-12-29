@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "demos:join": "node scripts/join-web-demos.mjs",
     "demos:build": "node scripts/build-web-demos.mjs",
     "playground:runtime": "node scripts/playground-runtime.mjs",
     "site:restore": "node scripts/restore-site.mjs",

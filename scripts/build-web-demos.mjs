@@ -85,8 +85,21 @@ export function runHaylen(engine, args, { env = process.env, jobs, webRelease = 
 }
 
 function parseArguments(args) {
-  const options = { engineDir: null, jobs: 3, config: 'Release', only: [], installedSdks: false };
-  const names = { '--engine-dir': 'engineDir', '--jobs': 'jobs', '--config': 'config', '--only': 'only' };
+  const options = {
+    engineDir: null,
+    jobs: 3,
+    config: 'Release',
+    only: [],
+    part: null,
+    installedSdks: false,
+  };
+  const names = {
+    '--engine-dir': 'engineDir',
+    '--jobs': 'jobs',
+    '--config': 'config',
+    '--only': 'only',
+    '--part': 'part',
+  };
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (key === '--installed-sdks') {
@@ -103,7 +116,20 @@ function parseArguments(args) {
   if (!Number.isInteger(options.jobs) || options.jobs < 1)
     throw new Error('--jobs must be a positive integer');
   if (!['Debug', 'Release'].includes(options.config)) throw new Error('--config must be Debug or Release');
+  if (options.part) options.part = parsePart(options.part);
   return options;
+}
+
+// Several machines share the samples, each with a part such as `2/5`.
+function parsePart(value) {
+  const [index, count] = value.split('/').map(Number);
+  if (!Number.isInteger(index) || !Number.isInteger(count) || index < 1 || index > count)
+    throw new Error(`--part must be a number of a count, such as 2/5, not ${value}`);
+  return { index, count };
+}
+
+export function takePart(samples, part) {
+  return part ? samples.filter((_, place) => place % part.count === part.index - 1) : samples;
 }
 
 export async function discoverSamples(engine, catalogueFile = path.join(root, 'src/data/samples.json')) {
@@ -187,7 +213,10 @@ async function main() {
   const only = new Set(options.only);
   for (const slug of only)
     if (!samples.some((sample) => sample.path === slug)) throw new Error(`Unknown sample: ${slug}`);
-  const chosen = only.size ? samples.filter((sample) => only.has(sample.path)) : samples;
+  const chosen = takePart(
+    only.size ? samples.filter((sample) => only.has(sample.path)) : samples,
+    options.part,
+  );
   await rm(output, { force: true, recursive: true });
   await rm(staging, { force: true, recursive: true });
   await mkdir(staging, { recursive: true });
