@@ -68,7 +68,8 @@ export async function verifyDemo(directory) {
 const transparentBackground = '<style>html,body{background:#111827!important}</style>';
 
 // Upstream names every file of a release by an address with the digest of its content. The site
-// ships the module compressed and changes `config.json`, so both take an address of their own.
+// ships the module compressed and changes `config.json`, so both take an address of their own,
+// which the page names twice, for its loader and for the preload of the browser.
 async function writeAddresses(directory, config) {
   const address = (name, bytes) =>
     `${name}?v=${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`;
@@ -82,9 +83,10 @@ async function writeAddresses(directory, config) {
 
   const index = path.join(directory, 'index.html');
   const html = await readFile(index, 'utf8');
-  const reference = /data-config="config\.json(?:\?v=[a-f0-9]+)?"/;
-  if (!reference.test(html)) throw new Error(`The page of the demo names no config.json: ${index}`);
-  await writeFile(index, html.replace(reference, `data-config="${address('config.json', text)}"`));
+  const reference = /"config\.json(?:\?v=[a-f0-9]+)?"/g;
+  if (!html.includes('data-config="config.json'))
+    throw new Error(`The page of the demo names no config.json: ${index}`);
+  await writeFile(index, html.replace(reference, `"${address('config.json', text)}"`));
 }
 
 // Every Haylen web site, Lua or C++, has the upstream loader and its `config.json`. The
