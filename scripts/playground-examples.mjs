@@ -42,10 +42,17 @@ function trackedFiles(engine, folder) {
 // module and the scripts of the plugin folder that it adds to the page.
 function packageFiles(engine, sample, app) {
   const folder = path.join(engine, 'samples', sample.path);
-  const files = trackedFiles(engine, folder)
+  const sampleFiles = trackedFiles(engine, folder);
+  const included = includedShaders(
+    folder,
+    sampleFiles.filter((file) => shaderSource.test(file)),
+  );
+  const files = sampleFiles
     .filter((file) => file === 'haylen.json' || /^(?:source|content)\//.test(file))
     .flatMap((file) =>
-      shaderSource.test(file) ? compiledShader(engine, sample, file) : [[file, path.join(folder, file)]],
+      shaderSource.test(file)
+        ? compiledShader(engine, sample, file, included)
+        : [[file, path.join(folder, file)]],
     );
   for (const [id, entry] of Object.entries(app.plugins ?? {})) {
     if (entry.git)
@@ -68,7 +75,7 @@ function packageFiles(engine, sample, app) {
 // shader, which is enough for the checks of the site and never for production.
 const shaderSource = /^content\/shaders\/.+\.glsl$/;
 
-function compiledShader(engine, sample, file) {
+function compiledShader(engine, sample, file, included) {
   const apps = path.join(engine, 'build/apps');
   const name = file.replace(/\.glsl$/, '.shader');
   const builds = (existsSync(apps) ? readdirSync(apps) : [])
@@ -76,11 +83,40 @@ function compiledShader(engine, sample, file) {
     .map((folder) => path.join(apps, folder, 'imported', name))
     .filter((compiled) => existsSync(compiled));
   if (builds.length) return [[name, builds[0]]];
+  if (included.has(file)) return [];
   if (process.env.HAYLEN_REQUIRE_PLAYGROUND_RUNTIME === '1')
     throw new Error(
       `The sample ${sample.path} has no compiled ${name}. Build the web demos before the examples with npm run demos:build.`,
     );
+  if (!shaderProgram.test(readFileSync(path.join(engine, 'samples', sample.path, file), 'utf8')))
+    warn(
+      `The shader ${file} of ${sample.path} declares no program and no other shader includes it, so Haylen compiles nothing for it and the publication will stop at it.`,
+    );
   return [];
+}
+
+// What a source needs before Haylen compiles it: a program of its own, or a library of Haylen that
+// declares one. The check of the site has no compiled shaders, so this is all that it can prove
+// there: a source without either never compiles. Whether the others compile, only the build of the
+// demos tells.
+const shaderProgram = /^[ \t]*(?:@program\b|@include[ \t]+haylen\/)/m;
+
+// Shows a warning, which GitHub Actions lists on the page of the run.
+function warn(message) {
+  console.warn(process.env.GITHUB_ACTIONS === 'true' ? `::warning::${message}` : `Warning: ${message}`);
+}
+
+// The shader sources that other sources of the sample include. The Haylen tooling compiles no file
+// of its own for a source that holds only shared blocks, so such a source needs none here.
+function includedShaders(folder, sources) {
+  const included = new Set();
+  for (const file of sources) {
+    const text = readFileSync(path.join(folder, file), 'utf8');
+    for (const [, name] of text.matchAll(/^[ \t]*@include[ \t]+(\S+)/gm))
+      for (const start of [path.posix.dirname(file), 'content/shaders'])
+        included.add(path.posix.join(start, name));
+  }
+  return included;
 }
 
 // Whether a file of a plugin belongs to its web part: a file of the folder of its web module, or

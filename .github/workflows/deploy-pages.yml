@@ -7,6 +7,10 @@ on:
         description: The ID of a run of the last three days whose SDKs to install, when Haylen changed nothing in its engine folder since. Empty compiles them.
         type: string
         default: ''
+      demos:
+        description: The ID of a run of the last three days that compiled its samples and failed later. Publishes them with the SDKs and the Haylen commit of that run. Empty compiles them.
+        type: string
+        default: ''
       site:
         description: The ID of a run whose compiled samples and player to publish again, for a change of the site alone. Empty compiles them.
         type: string
@@ -96,7 +100,7 @@ jobs:
   sdk:
     name: ${{ matrix.name }}
     needs: verify
-    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks && !inputs.site
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' && !inputs.sdks && !inputs.demos && !inputs.site
     # The engine needs the Clang of the newest Ubuntu, as its own workflows do.
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -145,7 +149,7 @@ jobs:
     needs: [verify, sdk]
     if: >-
       !cancelled() && github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true' &&
-      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && (inputs.sdks != '' || inputs.site != '')))
+      (needs.sdk.result == 'success' || (needs.sdk.result == 'skipped' && (inputs.sdks != '' || inputs.demos != '' || inputs.site != '')))
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
@@ -172,11 +176,29 @@ jobs:
       - name: Setup Site
         uses: ./.github/actions/setup-site
 
+      - name: Download Demos
+        if: ${{ inputs.demos && !inputs.site }}
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-demos
+          path: demos
+          run-id: ${{ inputs.demos }}
+          github-token: ${{ github.token }}
+
+      # The player and the examples come from the commit that compiled the samples.
+      - name: Demos Revision
+        id: demos
+        if: ${{ inputs.demos && !inputs.site }}
+        run: |
+          tar --zstd -xf demos/compiled-demos.tar.zst -C demos .cache/web-demos/manifest.json
+          revision=$(jq -er .engineRevision demos/.cache/web-demos/manifest.json)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
       - name: Setup Engine
         if: ${{ !inputs.site }}
         uses: ./.github/actions/setup-engine
         with:
-          revision: ${{ needs.verify.outputs.engine }}
+          revision: ${{ steps.demos.outputs.revision || needs.verify.outputs.engine }}
 
       - name: Download Site
         if: inputs.site
@@ -198,7 +220,7 @@ jobs:
           pattern: '*-release'
           path: sdks
           merge-multiple: true
-          run-id: ${{ inputs.sdks || github.run_id }}
+          run-id: ${{ inputs.sdks || inputs.demos || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Install SDKs
@@ -210,9 +232,29 @@ jobs:
             rm "$archive"
           done
 
+      - name: Install Demos
+        if: ${{ inputs.demos && !inputs.site }}
+        run: tar --zstd -xf demos/compiled-demos.tar.zst && rm -r demos
+
       - name: Compile Demos
-        if: ${{ !inputs.site }}
+        if: ${{ !inputs.demos && !inputs.site }}
         run: npm run demos:build -- --engine-dir ./haylen-engine --jobs 4 --installed-sdks
+
+      # The examples need the shaders that the samples compiled, which the site folders hold packed.
+      - name: Pack Demos
+        if: ${{ !inputs.demos && !inputs.site }}
+        run: |
+          find haylen-engine/build/apps -path '*/imported/content/shaders/*' -name '*.shader' > shaders.txt
+          tar --zstd -cf compiled-demos.tar.zst -T shaders.txt .cache/web-demos
+
+      - name: Demos Artifact
+        if: ${{ !inputs.demos && !inputs.site }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-demos
+          path: compiled-demos.tar.zst
+          compression-level: 0
+          retention-days: 3
 
       - name: Stage Player
         if: ${{ !inputs.site }}
