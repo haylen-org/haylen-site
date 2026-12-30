@@ -11,6 +11,10 @@ on:
         description: The ID of a run of the workflow CI of Haylen of the last day. Installs the web SDK and the Linux SDK that it built and takes its commit. Empty compiles them.
         type: string
         default: ''
+      commit:
+        description: The commit of Haylen to work on with the SDKs of the run in engine, when Haylen changed nothing in its engine folder between the two. Empty takes the commit of that run.
+        type: string
+        default: ''
       demos:
         description: The ID of a run of the last three days that compiled its samples and failed later. Publishes them with the SDKs and the Haylen commit of that run. Empty compiles them.
         type: string
@@ -60,9 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.engine }}
+          COMMIT: ${{ inputs.commit }}
         run: |
           ref=main
-          if [ -n "$RUN" ]; then
+          if [ -n "$COMMIT" ]; then
+            ref=$COMMIT
+          elif [ -n "$RUN" ]; then
             ref=$(gh api "repos/haylen-org/haylen/actions/runs/$RUN" --jq .head_sha)
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
