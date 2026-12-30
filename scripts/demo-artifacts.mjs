@@ -89,11 +89,11 @@ async function writeAddresses(directory, config) {
   await writeFile(index, html.replace(reference, `"${address('config.json', text)}"`));
 }
 
-// Every Haylen web site, Lua or C++, has the upstream loader and its `config.json`. The
-// runtime would stream content shards by byte range, but Cloudflare Pages answers ranges
-// of uncached `.hpak` files with the whole file, which the runtime refuses. So the loader
-// downloads every shard of the release before startup, as it does for the app domain,
-// and no range request is made. Transparent apps also get a dark page background.
+// Every Haylen web site, Lua or C++, has the upstream loader and its `config.json`, which
+// names what the page downloads before the runtime starts. The runtime brings the rest of
+// the release itself, by byte range, and keeps a shard that a server answers whole, as
+// Cloudflare Pages does for an uncached `.hpak` file. Transparent apps also get a dark
+// page background.
 export async function prepareStaticDemo(directory) {
   const filename = path.join(directory, 'config.json');
   if (!existsSync(filename)) throw new Error(`The upstream web loader changed; missing ${filename}`);
@@ -104,18 +104,15 @@ export async function prepareStaticDemo(directory) {
     if (!Array.isArray(config.release.files))
       throw new Error(`Invalid Haylen release configuration: ${filename}`);
     const content = path.join(directory, 'app');
-    const files = [];
+    const files = new Set();
     for await (const file of filesUnder(content)) {
       const name = path.relative(content, file).split(path.sep).join('/');
       if (!/^(?:[a-f0-9]+\.hpak|(?:app|content)\.hmanifest)$/.test(name))
         throw new Error(`Unexpected protected release file: ${name}`);
-      files.push(name);
-      config.sizes[`app/${name}`] = (await stat(file)).size;
+      files.add(name);
     }
     for (const name of ['app.hmanifest', 'content.hmanifest', ...config.release.files])
-      if (!files.includes(name))
-        throw new Error(`Incomplete Haylen protected release: ${directory} (${name})`);
-    config.release.files = files.sort();
+      if (!files.has(name)) throw new Error(`Incomplete Haylen protected release: ${directory} (${name})`);
   }
   await writeAddresses(directory, config);
   if (config.transparent) {

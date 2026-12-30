@@ -11,9 +11,10 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 export const appManifest = 'haylen.json';
 
 // The upstream web profile has no shard target, so a release could hold one large
-// shard. Eight MiB targets keep each shard (at most twice the target plus one record)
-// well under Cloudflare Pages' 25 MiB file limit without changing engine sources.
-const webShardTargetBytes = 8 * 1024 ** 2;
+// shard. A demo downloads its later content as it asks for it, and Cloudflare Pages may
+// answer a range with the whole shard, so shards of two MiB keep each of those downloads
+// small, and far under the 25 MiB file limit, without changing engine sources.
+const webShardTargetBytes = 2 * 1024 ** 2;
 const webShardTarget = [
   'from haylen.content.content_profile import ContentProfile',
   `ContentProfile.SHARD_TARGETS["web"] = ${webShardTargetBytes}`,
